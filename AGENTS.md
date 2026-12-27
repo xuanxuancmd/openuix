@@ -1,19 +1,11 @@
 # AGENTS.md — openuix 项目导航与修改纪律
 
-> 本文件是 AI 协作代理与人类维护者共用的**项目单一入口**：项目定位、扩展总览、
-> 文档索引、修改纪律、自验证阶梯、启动指南与模拟数据体系。
-> 时间基准：Asia/Shanghai。最后更新：2026-12-27。
-
----
-
 ## 1. 项目定位
 
-**openuix = openui 源码 + 本项目扩展的正式家。**
+**openuix = openui 源码 + 本项目扩展功能。**
 
-- 本仓库由 [openui](https://github.com/thesysdev/openui)（开源 Generative UI 框架）延续而来：原 openui 仓库**已弃用**（其上另有用户常驻服务，禁止触碰），后续所有修改、演进与维护都在 openuix 进行。
-- 与上游的关系：`packages/**`（lang-core / react-lang / react-ui 等官方包）是**冻结基线**；本项目的一切扩展以「不改 packages、只加 demo 层接线」为纪律（例外需在变更记录中显式说明理由）。
-- 本轮起所有新能力集中在 `demo/`（后端 mock 服务 + Next.js 前台 + e2e）与 `spec/extend/`（设计文档），契约模块（`packages/lang-core/src/contract/`）已在上一轮定稿。
-- **每次修改代码必须同步维护本文档**（见第 4 节修改纪律）。
+- 本仓库由 [openui](https://github.com/thesysdev/openui)（开源 Generative UI 框架）延续而来。
+- **每次修改代码必须同步维护本文档**。
 
 ## 2. 基于 openui 的功能扩展总览
 
@@ -32,7 +24,6 @@
 | --- | --- |
 | `spec/extend/OpenUI数据绑定与动态REST刷新实现设计方案.md` | 契约模块 + 动态 REST 刷新的设计方案 v1.1（S1~S15 决策与 §1~§15 章节，一切实现的依据） |
 | `spec/extend/方案审查报告-数据绑定与REST刷新.md` | 上述设计方案的独立审查报告（风险与修正项） |
-| `demo/docs/代码走读-从静态草稿到动态刷新.md` | 代码走读：草稿生成 → 固化 → 大屏轮询的完整调用链导读 |
 | `demo/backend/README.md` | demo 后端（工单/营收演化端点 + 通用 mock 端点）启动与接口说明 |
 | `demo/frontend/README.md` | demo 前台启动、场景切换、收藏固化与大屏验证指引 |
 | `demo/e2e-report.md` | e2e 各轮验证报告（追加式；含人工验证清单与断言明细） |
@@ -44,7 +35,7 @@
 1. **更新第 2 节清单**：新能力加一行（或修订既有行），写明落点路径。
 2. **更新文末变更记录表**：一行一条变更（日期 + 内容 + 主要落点）。
 3. **视改动更新文档索引**：影响设计决策的实现改动，同步更新 `spec/extend/` 对应设计文档或 `demo/docs/` 走读文档；e2e 行为变化须反映到 `demo/e2e-report.md` 新章节。
-4. **硬性边界**：不改 `packages/**`（契约模块已定稿；发现能力缺口就报告，不要改）；不做 `git commit / git push`（由维护者在确认后处理）；不创建任何 `.env` 文件；一切改动限于 openuix 仓库内。
+4. **硬性边界**：不改 `packages/**`（契约模块已定稿；发现能力缺口就报告，不要改）；不做 `git commit / git push`（由维护者在确认后处理）；真实密钥只写入被根 `.gitignore` 忽略的 `demo/frontend/.env`（模板见 `.env.example`），不得提交入库；一切改动限于 openuix 仓库内。
 5. **风格约束**：复用既有契约模块 API，不写平行管线；注释与文案跟随既有风格（运行时错误信息中文、模块注释说明设计出处）。
 
 ## 5. 修改后如何自验证（四层阶梯）
@@ -101,15 +92,6 @@ pnpm --dir demo/frontend dev              # 终端 2：前台（默认 http://lo
 
 - 「营收场景人工验证清单」（场景入口/生成/画布/固化/大屏/周期刷新/筛选联动）；
 - 「模拟数据自动识别人工验证清单」（内置范本/库存生成/固化与大屏/mock 数据热更新/人工补充新场景）。
-
-环境变量（均**禁止写入 .env 文件提交**，只做会话级设置）：
-
-| 变量 | 作用 |
-| --- | --- |
-| `OPENAI_API_KEY` | 配置后走真实 OpenAI 兼容接口；缺省走确定性 MOCK 生成 |
-| `OPENAI_BASE_URL` / `OPENAI_MODEL` / `OPENAI_TIMEOUT_MS` | 自定义接口基址 / 模型 / 超时 |
-| `MOCK_LLM=1` | 强制确定性 MOCK（即使配了 Key） |
-| `TICKET_BACKEND` | 收藏页/大屏的 REST 基址（默认 `http://localhost:3999`） |
 
 ## 7. 模拟数据体系（核心章节：人工补充数据即新场景）
 
@@ -185,16 +167,9 @@ pnpm --dir demo/frontend dev              # 终端 2：前台（默认 http://lo
 }
 ```
 
-### 7.3 能力边界
+## 8. 变更记录
 
-- 通用场景的 MOCK 生成是**模板化看板**（筛选行 + KPI 卡 + 趋势图 + 明细表），布局与文案不如内置场景手写模板精致；
-- 要更精致的布局：为该场景在 `demo/frontend/src/lib/mock-llm.ts` 手写 mock 模板（按场景 id 分支），或配置真实 LLM（`OPENAI_API_KEY`）；
-- 字段类型由契约 fixture 样本推断（数值 → number 列 / KPI / 趋势 Series；ISO 日期字符串 → 趋势横轴），非常规类型可能只出现在明细表；
-- 大屏适配器对失败的 REST 请求回落契约 fixture 渲染（console.warn 留痕），**不**代表后端健康，排查请看后端日志。
-
-## 8. 变更记录表
-
-| 日期 | 变更 | 主要落点 |
+| 日期 | 内容 | 主要落点 |
 | --- | --- | --- |
-| 2026-12-27 | 同步导入（commit c1812744）：lang-core 契约模块（编译/校验/修复/官方提示词管线投喂）+ 工单/营收双场景 demo（草稿→收藏固化→30s 轮询）+ e2e 验证体系 + 设计文档 v1.1 与审查报告 | `packages/lang-core/src/contract/`、`demo/`、`spec/extend/` |
-| 2026-12-27 | 本次新增：**通用模拟数据自动识别体系**（契约目录每请求扫描 + `/api/scenarios` + 后台 `/api/v1/mock/<tool>` + mtime 热更新 + `generateGenericDashboard` 通用看板合成 + inventory 内置范本）与 **AGENTS.md** | `demo/frontend/src/lib/contract-registry.ts`、`demo/frontend/src/lib/{contract,mock-llm,starters,scenario,system-prompt}.ts`、`demo/frontend/src/app/**`、`demo/frontend/src/components/**`、`demo/frontend/contracts/inventory.contract.json`、`demo/backend/server.mjs`、`demo/backend/mock-data/list_inventory.json`、`demo/backend/test.mjs`、`demo/e2e.mjs`、`AGENTS.md` |
+| 2026-12-27 | 模型接入改为 `demo/frontend/.env` 文件配置（Next.js 自动加载，dev 运行中修改即时生效），撤销「不创建 .env」硬性边界，提供 `.env.example` 模板，并以 DSH hw-gateway（glm-5.3，OpenAI 兼容协议）实配验证全链路 | `demo/frontend/.env`、`demo/frontend/.env.example`、`AGENTS.md`、`demo/frontend/README.md` |
+

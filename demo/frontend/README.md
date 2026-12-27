@@ -91,7 +91,9 @@ pnpm --dir demo/frontend dev
 > 与工单的 `data` 不同名），同页多数据源互不覆盖。注：契约模块校验要求 var 为全小写
 > 标识符（PascalCase 会被词法器切成组件名 token），故不能使用 `dataRevenue` 驼峰写法。
 
-## 环境变量（可选，一律不落 .env 文件，只写 shell）
+## 环境变量（可选，通过 `demo/frontend/.env` 配置）
+
+复制 `.env.example` 为 `.env` 后按需填写：`next dev` / `next build` 自动加载，**dev 运行中修改即时生效**（无需重启）；`.env` 已被根 `.gitignore` 忽略，真实密钥不入库。不配置 `OPENAI_API_KEY` 时走确定性 MOCK 生成，零依赖可运行：
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -103,10 +105,22 @@ pnpm --dir demo/frontend dev
 | `TICKET_BACKEND` | `http://localhost:3999` | 收藏页轮询的 demo/backend 基址（运行时读取；两场景端点同进程，共用一个基址） |
 | `NEXT_DIST_DIR` | （默认 `.next`） | Next 编译目录（含 dev 锁）。同目录并行第二个 dev server 时需换值（e2e 用 `.next-e2e`）；日常不用设置 |
 
-示例（PowerShell）：
+示例（`demo/frontend/.env`）：
+
+```dotenv
+# 真实 LLM 模式（任意 OpenAI 兼容网关）
+OPENAI_API_KEY=sk-...
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-4o-mini
+
+# 强制 MOCK（即使配了 Key）
+# MOCK_LLM=1
+```
+
+也可以沿用 shell 环境变量临时覆盖（优先级高于 `.env`；e2e 即以此注入 `MOCK_LLM=1`，不受 `.env` 影响）：
 
 ```powershell
-# 真实 LLM 模式
+# 真实 LLM 模式（临时覆盖）
 $env:OPENAI_API_KEY="sk-..."; $env:OPENAI_BASE_URL="https://api.openai.com/v1"; pnpm --dir demo/frontend dev
 
 # 强制 MOCK（即使配了 Key）
