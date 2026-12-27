@@ -9,6 +9,10 @@
 //   [E] 营收端点（第二个示例场景）：{"records":[{stat_month,biz_line,region_name,rev_amount,
 //       ord_cnt}],"meta":{total_rows,total_revenue,total_orders,arpu}} 严格形状 /
 //       months+segment 过滤（网格完备可精确计数）/ 时变演化（新订单推高 + 地区占比微移）/ 400
+//   [F] 通用 mock 端点（模拟数据自动识别体系）：GET /api/v1/mock/<tool> ——
+//       读 json（静态对象原样返回，含仓库自带 inventory 样本）/ 读 mjs（导出函数
+//       每次请求动态求值，参数透传）/ mtime 变更后重读（人工改 JSON 后下个轮询周期
+//       生效）/ 未找到 404 / json 优先于 mjs
 //
 // 运行：node demo/backend/test.mjs（任意工作目录均可；自动随机端口，不占用默认 3999）
 // 退出码：全部断言通过 → 0；任一失败 → 1。
@@ -18,6 +22,7 @@
 //   加速实例（TICK_MS=250）  ：专测时变性（演化规则的确定性见 server.mjs 注释）。
 
 import { spawn } from "node:child_process";
+import { promises as fsp } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -651,6 +656,124 @@ async function assertRevenueTimeVariance(base) {
 }
 
 // ---------------------------------------------------------------------------
+// [通用 mock 端点] json 静态 / mjs 动态 / mtime 重读 / 404（模拟数据自动识别体系）
+// ---------------------------------------------------------------------------
+async function assertMockEndpoint(base) {
+  console.log("\n== [冻结实例] 通用 mock 端点：/api/v1/mock/<tool> ==");
+
+  // --- 读 json：仓库自带的 inventory 样本（静态对象原样返回） ---
+  const invRes = await fetch(`${base}/api/v1/mock/list_inventory`);
+  const inv = await invRes.json().catch(() => null);
+  check(
+    "mock json: GET /api/v1/mock/list_inventory 200 且 content-type=application/json",
+    invRes.status === 200 && (invRes.headers.get("content-type") || "").startsWith("application/json"),
+    `status=${invRes.status} content-type=${invRes.headers.get("content-type")}`
+  );
+  check(
+    "mock json: 静态对象原样返回（items 10~20 行 + meta 汇总一致）",
+    Array.isArray(inv?.items) &&
+      inv.items.length >= 10 &&
+      inv.items.length <= 20 &&
+      inv?.meta?.total_skus === inv.items.length &&
+      Number.isInteger(inv.meta.low_stock),
+    `items=${inv?.items?.length} total_skus=${inv?.meta?.total_skus} low_stock=${inv?.meta?.low_stock}`
+  );
+  const invBad = inv?.items?.find(
+    (t) =>
+      Object.keys(t).sort().join(",") !== "item_name,sku_id,stock_qty,updated_at,warehouse_loc" ||
+      typeof t.sku_id !== "string" ||
+      t.sku_id === "" ||
+      typeof t.item_name !== "string" ||
+      t.item_name === "" ||
+      !Number.isInteger(t.stock_qty) ||
+      t.stock_qty < 0 ||
+      typeof t.warehouse_loc !== "string" ||
+      Number.isNaN(Date.parse(t.updated_at))
+  );
+  check(
+    "mock json: item 结构严格 {sku_id,item_name,stock_qty,warehouse_loc,updated_at} 且类型合法",
+    invBad === undefined,
+    JSON.stringify(invBad)
+  );
+  check(
+    "mock json: CORS 与缓存头与既有端点一致（Allow-Origin: * + no-store）",
+    (invRes.headers.get("access-control-allow-origin") || "") === "*" &&
+      (invRes.headers.get("cache-control") || "") === "no-store"
+  );
+  const invFiltered = await fetch(`${base}/api/v1/mock/list_inventory?warehouse=SH01&foo=bar`);
+  check("mock json: 查询参数被忽略（静态文件原样返回）", invFiltered.status === 200, `status=${invFiltered.status}`);
+
+  // --- 404 / 405：不存在的工具、非法名、非 GET ---
+  const nf = await fetch(`${base}/api/v1/mock/definitely_no_such_tool`);
+  const nfBody = await nf.json().catch(() => null);
+  check("mock 404: 未知工具 → 404 + error.code=not_found", nf.status === 404 && nfBody?.error?.code === "not_found", `status=${nf.status} body=${JSON.stringify(nfBody)}`);
+  const slash = await fetch(`${base}/api/v1/mock/foo/bar`);
+  check("mock 404: 含路径分隔符的非法工具名 → 404", slash.status === 404, `status=${slash.status}`);
+  const mna = await fetch(`${base}/api/v1/mock/list_inventory`, { method: "POST" });
+  check("mock 405: POST → 405 + Allow: GET, OPTIONS", mna.status === 405 && (mna.headers.get("allow") || "").includes("GET"), `status=${mna.status}`);
+
+  // --- mjs 动态：导出函数每次请求求值（查询参数透传给第一个入参） ---
+  const MOCK_DIR = path.join(HERE, "mock-data");
+  const dynFile = path.join(MOCK_DIR, "zz_test_dynamic.mjs");
+  const precJson = path.join(MOCK_DIR, "zz_test_prec.json");
+  const precMjs = path.join(MOCK_DIR, "zz_test_prec.mjs");
+  const reloadFile = path.join(MOCK_DIR, "zz_test_reload.json");
+  try {
+    await fsp.writeFile(
+      dynFile,
+      [
+        "// 测试临时文件（断言结束后自动删除）",
+        "export default (params) => ({ items: [], meta: { total_skus: 1, echo: params.foo ?? null } });",
+      ].join("\n"),
+      "utf8"
+    );
+    const d1 = await fetch(`${base}/api/v1/mock/zz_test_dynamic?foo=bar`);
+    const d1Body = await d1.json().catch(() => null);
+    check(
+      "mock mjs: GET 200 且导出函数按请求求值（foo=bar → echo=bar）",
+      d1.status === 200 && d1Body?.meta?.echo === "bar" && d1Body?.meta?.total_skus === 1,
+      `status=${d1.status} body=${JSON.stringify(d1Body)}`
+    );
+    const d2 = await fetch(`${base}/api/v1/mock/zz_test_dynamic?foo=baz`);
+    const d2Body = await d2.json().catch(() => null);
+    check(
+      "mock mjs: 每次请求动态求值（foo=baz → echo=baz）",
+      d2Body?.meta?.echo === "baz",
+      `body=${JSON.stringify(d2Body)}`
+    );
+
+    // --- json 优先于 mjs：同名工具两种文件并存 ---
+    await fsp.writeFile(precJson, JSON.stringify({ winner: "json" }), "utf8");
+    await fsp.writeFile(precMjs, "export default { winner: \"mjs\" };\n", "utf8");
+    const prec = await fetch(`${base}/api/v1/mock/zz_test_prec`);
+    const precBody = await prec.json().catch(() => null);
+    check("mock 优先级: <tool>.json 优先于 <tool>.mjs", prec.status === 200 && precBody?.winner === "json", JSON.stringify(precBody));
+
+    // --- mtime 变更后重读：改内容 + 显式推进 mtime → 下一请求反映变化 ---
+    await fsp.writeFile(reloadFile, JSON.stringify({ value: 1 }), "utf8");
+    const t1 = new Date(Date.now() - 60_000);
+    await fsp.utimes(reloadFile, t1, t1); // 固定旧 mtime（保证与修改后的新 mtime 必然不同）
+    const r1 = await fetch(`${base}/api/v1/mock/zz_test_reload`);
+    const r1Body = await r1.json().catch(() => null);
+    check("mock mtime: 首次读取 value=1", r1.status === 200 && r1Body?.value === 1, JSON.stringify(r1Body));
+    await fsp.writeFile(reloadFile, JSON.stringify({ value: 2, extra: "热更新" }), "utf8");
+    const t2 = new Date();
+    await fsp.utimes(reloadFile, t2, t2);
+    const r2 = await fetch(`${base}/api/v1/mock/zz_test_reload`);
+    const r2Body = await r2.json().catch(() => null);
+    check(
+      "mock mtime: 文件变更后下一请求重读（value 1 → 2，无需重启）",
+      r2.status === 200 && r2Body?.value === 2 && r2Body?.extra === "热更新",
+      `body=${JSON.stringify(r2Body)}`
+    );
+  } finally {
+    for (const f of [dynFile, precJson, precMjs, reloadFile]) {
+      await fsp.rm(f, { force: true });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -662,6 +785,7 @@ async function main() {
     frozen = await startServer(3_600_000);
     await assertShapeAndFilters(frozen.base);
     await assertRevenueShapeAndFilters(frozen.base);
+    await assertMockEndpoint(frozen.base);
   } finally {
     if (frozen) await stopServer(frozen.child);
   }

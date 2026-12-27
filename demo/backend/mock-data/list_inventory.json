@@ -1,0 +1,19 @@
+{
+  "items": [
+    { "sku_id": "SKU-1001", "item_name": "27寸4K显示器", "stock_qty": 86, "warehouse_loc": "SH01", "updated_at": "2026-12-26T09:40:00Z" },
+    { "sku_id": "SKU-1002", "item_name": "机械键盘（红轴）", "stock_qty": 12, "warehouse_loc": "SH01", "updated_at": "2026-12-26T09:45:00Z" },
+    { "sku_id": "SKU-1003", "item_name": "无线会议麦克风", "stock_qty": 45, "warehouse_loc": "SH02", "updated_at": "2026-12-26T10:05:00Z" },
+    { "sku_id": "SKU-1004", "item_name": "人体工学椅", "stock_qty": 7, "warehouse_loc": "SH02", "updated_at": "2026-12-26T10:20:00Z" },
+    { "sku_id": "SKU-1005", "item_name": "USB-C 扩展坞", "stock_qty": 133, "warehouse_loc": "SH02", "updated_at": "2026-12-26T11:00:00Z" },
+    { "sku_id": "SKU-1006", "item_name": "激光投影仪", "stock_qty": 19, "warehouse_loc": "BJ01", "updated_at": "2026-12-26T11:30:00Z" },
+    { "sku_id": "SKU-1007", "item_name": "视频会议摄像头", "stock_qty": 64, "warehouse_loc": "BJ01", "updated_at": "2026-12-26T12:10:00Z" },
+    { "sku_id": "SKU-1008", "item_name": "机房理线架", "stock_qty": 210, "warehouse_loc": "BJ01", "updated_at": "2026-12-26T13:00:00Z" },
+    { "sku_id": "SKU-1009", "item_name": "笔记本支架", "stock_qty": 88, "warehouse_loc": "BJ01", "updated_at": "2026-12-26T13:40:00Z" },
+    { "sku_id": "SKU-1010", "item_name": "降噪耳机", "stock_qty": 15, "warehouse_loc": "CD01", "updated_at": "2026-12-26T14:00:00Z" },
+    { "sku_id": "SKU-1011", "item_name": "标签打印机", "stock_qty": 52, "warehouse_loc": "CD01", "updated_at": "2026-12-26T14:25:00Z" },
+    { "sku_id": "SKU-1012", "item_name": "网线（六类 5m）", "stock_qty": 320, "warehouse_loc": "CD01", "updated_at": "2026-12-26T14:50:00Z" },
+    { "sku_id": "SKU-1013", "item_name": "固态硬盘 1TB", "stock_qty": 26, "warehouse_loc": "CD01", "updated_at": "2026-12-26T15:10:00Z" },
+    { "sku_id": "SKU-1014", "item_name": "迷你主机", "stock_qty": 8, "warehouse_loc": "SH01", "updated_at": "2026-12-26T15:35:00Z" }
+  ],
+  "meta": { "total_skus": 14, "low_stock": 5 }
+}

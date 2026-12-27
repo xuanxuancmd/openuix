@@ -1,10 +1,12 @@
 /**
- * 演示场景切换（客户端，工单看板 ⇄ 企业营收 BI）。
+ * 演示场景切换（客户端）—— 工单看板 ⇄ 企业营收 BI ⇄ 任意契约自动发现场景。
  *
  * - 模块级轻量 store（subscribe/useSyncExternalStore）：ThreadHeader 的场景入口
  *   与 starters 列表即时联动，切场景不改线程/画布结构；
+ * - 场景 id = 契约文件名（契约自动发现后不再限于两个内置场景）；
  * - 发送消息时由 fetchLLM 的自定义 fetch 装饰器读取当前场景注入请求体
- *   （scenario 字段），/api/chat 据此选契约 —— 传输层仍是官方 fetchLLM + agUIAdapter；
+ *   （scenario 字段），/api/chat 据此按发现列表校验并选契约 —— 传输层仍是
+ *   官方 fetchLLM + agUIAdapter；
  * - 选择持久化到 localStorage，刷新页面保持上次场景。
  */
 import { useSyncExternalStore } from "react";
@@ -19,7 +21,8 @@ const listeners = new Set<() => void>();
 function readStored(): ScenarioId {
   if (typeof window === "undefined") return "tickets";
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "revenue" ? "revenue" : "tickets";
+    // 任意已发现场景 id（契约文件名）；不在发现列表的值由消费方回落处理
+    return window.localStorage.getItem(STORAGE_KEY) ?? "tickets";
   } catch {
     return "tickets";
   }
@@ -60,6 +63,6 @@ export function useScenario(): ScenarioId {
   return useSyncExternalStore(
     subscribe,
     () => getScenario(),
-    () => "tickets" as ScenarioId,
+    () => "tickets",
   );
 }

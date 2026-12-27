@@ -1,0 +1,85 @@
+{
+  "contractVersion": 1,
+  "tool": "list_inventory",
+  "title": "库存看板",
+
+  "rest": {
+    "method": "GET",
+    "path": "/api/v1/mock/list_inventory",
+    "auth": "none",
+    "timeoutMs": 8000
+  },
+
+  "backendSchema": {
+    "type": "object",
+    "required": ["items", "meta"],
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["sku_id", "item_name", "stock_qty", "warehouse_loc", "updated_at"],
+          "properties": {
+            "sku_id": { "type": "string" },
+            "item_name": { "type": "string" },
+            "stock_qty": { "type": "integer" },
+            "warehouse_loc": { "type": "string", "enum": ["SH01", "SH02", "BJ01", "CD01"] },
+            "updated_at": { "type": "string", "format": "date-time" }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "properties": {
+          "total_skus": { "type": "integer" },
+          "low_stock": { "type": "integer" }
+        }
+      }
+    }
+  },
+
+  "projection": {
+    "rows": {
+      "sku": "items[*].sku_id",
+      "name": "items[*].item_name",
+      "stock": "items[*].stock_qty",
+      "warehouse": "items[*].warehouse_loc",
+      "day": "items[*].updated_at"
+    },
+    "totalSkus": "meta.total_skus",
+    "lowStock": "meta.low_stock"
+  },
+
+  "modelView": {
+    "var": "datainventory",
+    "fields": ["sku", "name", "stock", "warehouse", "day"],
+    "states": {
+      "warehouse": {
+        "type": "string",
+        "default": "all",
+        "options": [
+          ["all", "全部仓库"],
+          ["SH01", "上海一号仓"],
+          ["SH02", "上海二号仓"],
+          ["BJ01", "北京一号仓"],
+          ["CD01", "成都一号仓"]
+        ]
+      }
+    },
+    "defaults": { "rows": [], "totalSkus": 0, "lowStock": 0 },
+    "refreshInterval": 30
+  },
+
+  "aliases": {
+    "sku_id": "sku",
+    "item_name": "name",
+    "stock_qty": "stock",
+    "warehouse_loc": "warehouse",
+    "updated_at": "day",
+    "total_skus": "totalSkus",
+    "low_stock": "lowStock",
+    "qty": "stock",
+    "goods_name": "name",
+    "wh": "warehouse"
+  }
+}

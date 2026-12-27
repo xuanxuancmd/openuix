@@ -1,11 +1,14 @@
-# demo/backend — 外部业务系统 REST Demo（时变数据源：工单 + 企业营收 BI）
+# demo/backend — 外部业务系统 REST Demo（时变数据源：工单 + 企业营收 BI + 通用 mock 端点）
 
 模拟「被集成方」的外部业务系统：一个**纯 Node.js、零第三方依赖**的 REST 服务，
 为 openui 收藏页「动态 REST 周期刷新」演示提供数据源。含两个示例场景的数据源：
 
 - **工单**（`GET /api/v1/tickets`）——第一个示例场景「工单看板」；
 - **企业营收 BI**（`GET /api/v1/revenue`）——第二个示例场景：用复杂注入数据
-  （多字段 / 多指标 / 多图表 / 筛选联动）演示「复杂场景机制不变」——同一契约管线零改动复用。
+  （多字段 / 多指标 / 多图表 / 筛选联动）演示「复杂场景机制不变」——同一契约管线零改动复用；
+- **通用 mock 端点**（`GET /api/v1/mock/<tool>`）——模拟数据自动识别体系的后台数据源：
+  人工往 `mock-data/` 目录放 `<tool>.json` / `<tool>.mjs` 即为任意新场景供数（内置范本：
+  `list_inventory` 库存场景）。
 
 它是本演示三部分之一（其余两部分：`packages/` 源码契约模块、`demo/frontend/` 前台 demo），
 对应设计方案《OpenUI数据绑定与动态REST刷新实现设计方案》§4.2 契约的 `backendSchema` 落地，
@@ -142,17 +145,42 @@ vs `month/segment/region/revenue/orders`），`meta` 给总营收 / 订单量 / 
 - 初始 seed：**24 个自然月 × 4 业务线 × 4 地区 = 384 行**；越近的月份基线越高
   （缓慢增长趋势），**当月只跑了一部分**（约 35%~60%）且持续被新订单推高。
 
+### `GET /api/v1/mock/<tool>`（通用 mock 端点：模拟数据自动识别体系）
+
+从 `demo/backend/mock-data/` 目录按工具名读模拟数据，**为人工补充的场景供数**：
+
+| 文件 | 语义 |
+| --- | --- |
+| `mock-data/<tool>.json` | 静态 JSON 对象，**原样返回**（查询参数被忽略） |
+| `mock-data/<tool>.mjs` | ESM 模块：`export default <数据>` 或 `export default (params) => <数据>`；函数则**每次请求动态求值**（`params` 为查询参数对象，如 `{ warehouse: "SH01" }`） |
+
+- `<tool>.json` 优先于 `<tool>.mjs`（同名并存时取 json）；
+- **mtime 缓存**：文件内容变更后下一个请求即重读（人工改 JSON 后，下个轮询周期
+  （默认 30s）大屏即变化，**无需重启**）；
+- 目录不存在时自动创建；未找到 → `404`；工具名仅允许 `字母/数字/下划线/连字符`
+  （拒绝路径穿越）；`.mjs` 导出既非数据也非函数 / 求值抛错 → `500 mock_data_error`。
+
+内置范本：`mock-data/list_inventory.json`（库存场景 `list_inventory`，14 行样本，
+配套契约 `demo/frontend/contracts/inventory.contract.json`）。人工补充新场景的完整
+指南见仓库根 `AGENTS.md` 第 7 节。
+
+```bash
+curl -s "http://127.0.0.1:3999/api/v1/mock/list_inventory" | jq '.meta'   # {"total_skus":14,"low_stock":5}
+# 编辑 mock-data/list_inventory.json 改某行 stock_qty 后再请求 → 立即反映（mtime 重读）
+```
+
 错误响应（非 `200` 时均为 `{"error":{"code","message"}}`）：
 
 | 状态 | `error.code` | 触发条件 |
 | --- | --- | --- |
 | `400` | `invalid_parameter` | 工单：`days` 不是 1..365 的整数 / `status` 不是 `open`/`closed`；营收：`months` 不是 1..24 的整数 / `segment` 不在合法值集合 |
-| `404` | `not_found` | 未知路由 |
-| `405` | `method_not_allowed` | 对 `/api/v1/tickets`、`/api/v1/revenue` 使用非 GET 方法 |
+| `404` | `not_found` | 未知路由 / mock 数据文件不存在（含非法工具名） |
+| `405` | `method_not_allowed` | 对 `/api/v1/tickets`、`/api/v1/revenue`、`/api/v1/mock/<tool>` 使用非 GET 方法 |
+| `500` | `mock_data_error` | `.mjs` 无合法导出或导出函数抛错 |
 
 其他端点：
 
-- `GET /` → 服务自描述 JSON（浏览器访问端口可见，endpoints 列出两个接口）。
+- `GET /` → 服务自描述 JSON（浏览器访问端口可见，endpoints 列出全部接口，含 mock 端点）。
 - `OPTIONS *` → `204`，CORS 预检。
 
 ### curl 示例（感受时变性）
@@ -224,7 +252,7 @@ node demo/backend/test.mjs   # 任意工作目录均可；自动随机端口，�
 流程：随机端口启动 → **两个实例** —— 冻结实例（`TICK_MS=3600000`）断言形状 / 过滤 / 错误处理，
 加速实例（`TICK_MS=250`）断言时变性 → 全部通过**退出码 0**，任一失败退出码 1。
 
-断言覆盖（工单 + 营收两个端点）：
+断言覆盖（工单 + 营收 + 通用 mock 三个端点，共 243 项）：
 
 - 契约形状（工单）：顶层键严格 `{list, meta}`、每条工单严格 `{id, subject, created_at, amount, status}`、
   类型合法（`created_at` 可被 `Date.parse`、ISO8601）、`meta.total === list.length`、倒序排列；
@@ -243,4 +271,7 @@ node demo/backend/test.mjs   # 任意工作目录均可；自动随机端口，�
   最新工单金额已核定、最老 `open` 工单已关闭、`days=1` 视图同步增长；
 - 时变性（营收）：两次请求 —— 当月 `total_revenue` / `total_orders` 增长、响应内容不同、
   地区营收分布变化（占比微移可见）、ARPU 重算值不同、`months=12` 视图同步变化；
+- 通用 mock 端点：`json` 静态原样返回（inventory 样本形状与汇总一致）、CORS/缓存头、
+  查询参数忽略、未知工具与非法名 404、POST 405、`mjs` 导出函数按请求求值（参数透传）、
+  `json` 优先于 `mjs`、mtime 变更后下一请求重读（热更新）；
 - CORS：响应头放行 + `OPTIONS` 预检 204（含 `Authorization`）。

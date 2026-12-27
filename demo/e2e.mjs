@@ -16,6 +16,10 @@
 //      E2. 营收适配器：投影 rows[].month/segment/region/revenue/orders + 标量汇总、
 //          两次取数数据变化、收藏页 SSR 含「工具 list_revenue」路由徽标
 //   F. 全新启动冒烟（README 标准命令冷启动 + 健康检查 + 干净关闭，端口零残留）
+//   G. 模拟数据自动识别（本次新增）：/api/scenarios 发现 inventory → 场景切换器
+//      三场景 → 未知场景 400 → inventory 生成仅白名单字段且 validateLang 过 →
+//      固化 → 大屏经适配器命中 /api/v1/mock/list_inventory 真实数据 →
+//      修改 mock JSON 文件后下一取数反映变化（热更新证明）
 //
 // 端口：默认 3000（前台）/ 3999（后台）/ 3998（计数代理），可用环境变量覆盖 ——
 //   E2E_FRONTEND_PORT / E2E_BACKEND_PORT / E2E_PROXY_PORT（不传即默认，行为不变）。
@@ -42,6 +46,7 @@ const REPORT_FILE = path.join(HERE, "e2e-report.md");
 const LANG_CORE_DIST = path.join(FRONTEND_DIR, "node_modules", "@openuidev", "lang-core", "dist", "index.mjs");
 const CONTRACT_JSON = path.join(FRONTEND_DIR, "contracts", "tickets.contract.json");
 const REVENUE_CONTRACT_JSON = path.join(FRONTEND_DIR, "contracts", "revenue.contract.json");
+const INVENTORY_CONTRACT_JSON = path.join(FRONTEND_DIR, "contracts", "inventory.contract.json");
 
 // ─── 端口（env 可覆盖；默认值与旧行为完全一致） ─────────────────────────────
 function readPortEnv(name, fallback) {
@@ -231,6 +236,8 @@ async function main() {
   const myHash = fnv1a(canonicalJson(contract.projection));
   const revenueContract = JSON.parse(fs.readFileSync(REVENUE_CONTRACT_JSON, "utf8"));
   const myRevenueHash = fnv1a(canonicalJson(revenueContract.projection));
+  const inventoryContract = JSON.parse(fs.readFileSync(INVENTORY_CONTRACT_JSON, "utf8"));
+  const myInventoryHash = fnv1a(canonicalJson(inventoryContract.projection));
 
   // .data 备份（若有历史数据，结束后原样恢复）
   const dataDir = path.join(FRONTEND_DIR, ".data");
@@ -242,6 +249,7 @@ async function main() {
   let frontendBase = null; // 冒烟与主链路各自解析（127.0.0.1 / localhost）
   let record = null;
   let revRecord = null;
+  let invRecord = null;
 
   try {
     // ══ A. 构建准备 ══════════════════════════════════════════════════════
@@ -258,6 +266,7 @@ async function main() {
     const { compileContract, validateLang } = await import(pathToFileURL(LANG_CORE_DIST).href);
     const compiled = compileContract(contract);
     const revenueCompiled = compileContract(revenueContract);
+    const inventoryCompiled = compileContract(inventoryContract);
 
     // ══ B. demo/backend ═════════════════════════════════════════════════
     section(`B. demo/backend（TICK_MS=${TICK_MS} 加速演化）`);
@@ -685,6 +694,179 @@ async function main() {
       `命中 趋势=${revPageHtml.includes("月度营收趋势")}/业务线=${revPageHtml.includes("业务线对比")}/地区=${revPageHtml.includes("地区占比")}`,
     );
 
+    // ══ G. 模拟数据自动识别（契约自动发现 + inventory 全链路）════════════════
+    section("G. 模拟数据自动识别（/api/scenarios 发现 + inventory 生成/固化/取数/热更新）");
+
+    // G1 发现接口：三场景齐备 + inventory 元信息与契约一致
+    const scen = await fetchJson(`${frontendBase}/api/scenarios`);
+    check("GET /api/scenarios 200 且返回场景数组", scen.status === 200 && Array.isArray(scen.body?.scenarios), `status=${scen.status}`);
+    const scenIds = (scen.body?.scenarios ?? []).map((s) => s.id);
+    check(
+      "/api/scenarios 发现三场景（tickets/revenue/inventory）",
+      ["tickets", "revenue", "inventory"].every((id) => scenIds.includes(id)),
+      scenIds.join(","),
+    );
+    const invInfo = scen.body?.scenarios?.find((s) => s.id === "inventory");
+    check(
+      "inventory 场景信息一致（tool list_inventory · builtIn · 轮询 30s · 契约 v1 + projectionHash 同源）",
+      invInfo?.tool === "list_inventory" &&
+        invInfo?.builtIn === true &&
+        invInfo?.refreshInterval === 30 &&
+        invInfo?.contractVersion === 1 &&
+        invInfo?.projectionHash === myInventoryHash,
+      JSON.stringify(invInfo).slice(0, 160),
+    );
+    snippets.scenariosList = (scen.body?.scenarios ?? []).map((s) => `${s.id}(${s.tool}${s.builtIn ? ",内置" : ",人工"})`).join(" | ");
+    snippets.inventoryHash = invInfo?.projectionHash ?? "(未解析)";
+
+    // G2 场景切换器 SSR 含三场景入口（首页 server component 实时扫描注入）
+    const gHome = await fetch(`${frontendBase}/`, { signal: AbortSignal.timeout(120_000) });
+    const gHomeHtml = await gHome.text();
+    check(
+      "首页 SSR 场景切换器含三场景入口（工单看板 / 企业营收 BI / 库存看板）",
+      gHomeHtml.includes("工单看板") && gHomeHtml.includes("企业营收 BI") && gHomeHtml.includes("库存看板"),
+    );
+
+    // G3 未知场景 → 400（scenario 参数按发现列表校验，不静默回落）
+    const unknownChat = await fetch(`${frontendBase}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scenario: "no_such_scenario", messages: [{ role: "user", content: "x" }] }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    check("POST /api/chat 未知场景 → 400（按发现列表校验）", unknownChat.status === 400, `status=${unknownChat.status}`);
+
+    // G4 inventory 生成（同一契约管线 + generateGenericDashboard 通用看板合成）
+    const invChat = await postChat(frontendBase, "生成库存看板：展示库存明细", "inventory");
+    check("POST /api/chat（scenario=inventory）200（text/event-stream）", invChat.ok);
+    const invSummary = invChat.segments["pipeline-summary"] ?? "";
+    const invReport = invChat.toolResults[0] ?? "";
+    const invFullDsl = invChat.segments["generated-dsl"] ?? "";
+    snippets.inventoryChatReport = invReport;
+    snippets.inventoryFullDsl = invFullDsl;
+
+    check(
+      "inventory SSE 含 RUN_FINISHED 且无 RUN_ERROR",
+      invChat.events.some((e) => e.type === "RUN_FINISHED") && !invChat.events.some((e) => e.type === "RUN_ERROR"),
+    );
+    check(
+      "inventory summary 报告越权数据层剥离 2 条（$warehouse、datainventory）",
+      invSummary.includes("剥离 2 条越权数据层"),
+      invSummary.replace(/\n/g, " · "),
+    );
+    check("inventory summary 校验通过（1 轮）", invSummary.includes("校验通过（1 轮）"), invSummary.replace(/\n/g, " · "));
+    check("inventory fullDsl 已产出且 root 为首行", invFullDsl.startsWith("root = "), invFullDsl.split("\n")[0]);
+    check(
+      "inventory fullDsl 注入契约数据层模板（$warehouse + Query + 30s 轮询）",
+      invFullDsl.includes('$warehouse = "all"') &&
+        invFullDsl.includes(
+          `datainventory = Query("list_inventory", {warehouse: $warehouse}, {"rows":[],"totalSkus":0,"lowStock":0}, 30)`,
+        ),
+    );
+    check(
+      "inventory 仅白名单字段：fullDsl 不含 y 侧字段名（sku_id/item_name/stock_qty/warehouse_loc/updated_at）",
+      !invFullDsl.includes("sku_id") &&
+        !invFullDsl.includes("item_name") &&
+        !invFullDsl.includes("stock_qty") &&
+        !invFullDsl.includes("warehouse_loc") &&
+        !invFullDsl.includes("updated_at"),
+    );
+    check(
+      "inventory 通用看板组件齐备（Table+Col / LineChart+Series / KPI 卡 / Select+FormControl / Button+@Run / @Sum）",
+      invFullDsl.includes("Table([") &&
+        invFullDsl.includes("Col(") &&
+        invFullDsl.includes("LineChart(") &&
+        invFullDsl.includes("Series(") &&
+        invFullDsl.includes("CardHeader(") &&
+        invFullDsl.includes('Select("warehouse"') &&
+        invFullDsl.includes("FormControl(") &&
+        invFullDsl.includes("Action([@Run(datainventory)])") &&
+        invFullDsl.includes("@Sum(datainventory.rows.stock)") &&
+        invFullDsl.includes("datainventory.totalSkus"),
+    );
+    const inv = validateLang(invFullDsl, inventoryCompiled.rules);
+    check("lang-core validateLang(inventory fullDsl) 通过（仅白名单字段，0 违规）", inv.ok, inv.errs.join("; "));
+
+    // G5 inventory 固化（正确指纹 → 201）
+    const invPub = await fetch(`${frontendBase}/api/publish`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dsl: invFullDsl,
+        title: "e2e 库存看板",
+        contractVersion: inventoryContract.contractVersion,
+        projectionHash: myInventoryHash,
+      }),
+    });
+    check("POST /api/publish（inventory DSL + inventory 指纹）→ 201", invPub.status === 201, `status=${invPub.status}`);
+    invRecord = await invPub.json();
+    snippets.inventoryPublishRecord = JSON.stringify(invRecord);
+    check("inventory 持久化 DSL 文本与提交值逐字一致", invRecord.dsl === invFullDsl);
+
+    // G6 适配器命中通用 mock 端点（真实数据经计数代理）
+    const compiledInventoryBackend = compileContract(inventoryContract, {
+      fetch: (url, init) => fetch(`${PROXY_BASE}${url}`, init),
+    });
+    const iv1 = await compiledInventoryBackend.adapter({ warehouse: "all" });
+    check(
+      "inventory 适配器返回投影形状 {rows,totalSkus,lowStock}",
+      Object.keys(iv1).sort().join(",") === "lowStock,rows,totalSkus",
+      Object.keys(iv1).join(","),
+    );
+    check(
+      "inventory rows 来自 mock JSON（14 行且 x 侧字段 sku/name/stock/warehouse/day）",
+      Array.isArray(iv1.rows) && iv1.rows.length === 14 && iv1.rows.every((r) => Object.keys(r).sort().join(",") === "day,name,sku,stock,warehouse"),
+      `rows=${iv1.rows?.length}`,
+    );
+    check(
+      "inventory 标量与 mock JSON 一致（totalSkus=14 且 lowStock 为整数）",
+      iv1.totalSkus === 14 && Number.isInteger(iv1.lowStock),
+      `totalSkus=${iv1.totalSkus} lowStock=${iv1.lowStock}`,
+    );
+    check(
+      "inventory 适配器真实命中 /api/v1/mock/list_inventory（代理观测）",
+      proxyRequests.includes("/api/v1/mock/list_inventory?warehouse=all"),
+      proxyRequests.join(" | "),
+    );
+    snippets.inventoryAdapterFirst = JSON.stringify(iv1).slice(0, 300);
+
+    // G7 热更新：修改 mock JSON 文件 → 下一取数反映变化（mtime 缓存重读，无需重启）
+    const mockJsonPath = path.join(HERE, "backend", "mock-data", "list_inventory.json");
+    const mockOriginal = fs.readFileSync(mockJsonPath, "utf8");
+    try {
+      const parsed = JSON.parse(mockOriginal);
+      const before = parsed.items[0].stock_qty;
+      parsed.items[0].stock_qty = before + 123;
+      parsed.meta.low_stock = 99;
+      fs.writeFileSync(mockJsonPath, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+      const t = new Date();
+      fs.utimesSync(mockJsonPath, t, new Date(t.getTime() + 6000)); // 显式推进 mtime，越过服务端 mtime 缓存
+      const iv2 = await compiledInventoryBackend.adapter({ warehouse: "all" });
+      check(
+        "mock JSON 修改后下一取数反映变化（首行 stock +123 且 lowStock=99，无需重启）",
+        iv2.rows[0].stock === before + 123 && iv2.lowStock === 99,
+        `stock=${iv2.rows[0]?.stock} lowStock=${iv2.lowStock}`,
+      );
+      snippets.inventoryAdapterHot = `mock 文件热更新：首行 stock ${before} → ${iv2.rows[0]?.stock}；lowStock → ${iv2.lowStock}`;
+    } finally {
+      fs.writeFileSync(mockJsonPath, mockOriginal, "utf8"); // 原样恢复
+    }
+
+    // G8 inventory 收藏页 SSR（工具徽标路由 + 通用看板静态壳可见）
+    const invPageRes = await fetch(`${frontendBase}/published/${invRecord.id}`, { signal: AbortSignal.timeout(120_000) });
+    const invPageHtmlRaw = await invPageRes.text();
+    const invPageHtml = invPageHtmlRaw.replace(/<!--(?:\s*|\$|\/\$|\$\?|\/\$\?)-->/g, "");
+    snippets.inventoryPublishedPageHead = invPageHtmlRaw.replace(/\s+/g, " ").slice(0, 800);
+    check("GET /published/[inventory id] 200", invPageRes.status === 200);
+    check(
+      "inventory 收藏页 SSR 含「工具 list_inventory」路由徽标 +「轮询 30s」+ 标题",
+      invPageHtml.includes("工具 list_inventory") && invPageHtml.includes("轮询 30s") && invPageHtml.includes("e2e 库存看板"),
+    );
+    check(
+      "inventory 收藏页 SSR 实际渲染通用看板组件树（KPI 卡标题 + 明细卡片标题可见）",
+      invPageHtml.includes("totalSkus") && invPageHtml.includes("库存看板 明细"),
+    );
+
     closeProxy();
 
     // ══ F. 全新启动冒烟（README 标准命令）════════════════════════════════
@@ -757,10 +939,13 @@ async function main() {
   appendReport(startedAt, {
     myHash,
     myRevenueHash,
+    myInventoryHash,
     reportedHash: reportedHashSafe(),
     reportedRevenueHash: reportedRevenueHashSafe(),
+    inventoryHash: snippets.inventoryHash ?? "(未解析)",
     record,
     revRecord,
+    inventoryRecord: invRecord,
   });
   const failed = results.filter((r) => !r.ok);
   console.log(`\n[e2e] 结果：${results.length - failed.length}/${results.length} 断言通过；报告 → ${path.relative(REPO, REPORT_FILE)}`);
@@ -795,7 +980,7 @@ function appendReport(startedAt, info) {
   }
 
   const lines = [];
-  lines.push(`# E2E 验证报告 —— 轮次 ${rounds + 1}：双场景扩展（工单看板 + 企业营收 BI）`);
+  lines.push(`# E2E 验证报告 —— 轮次 ${rounds + 1}：模拟数据自动识别扩展（契约自动发现 + inventory 示例场景）`);
   lines.push("");
   lines.push(`- 执行脚本：\`node demo/e2e.mjs\`（仓库根目录；零第三方依赖）`);
   lines.push(
@@ -804,9 +989,12 @@ function appendReport(startedAt, info) {
   lines.push(
     `- 端口（env 覆盖，不传即默认 3000/3999/3998）：前台 ${FRONTEND_PORT} / 后台 ${BACKEND_PORT} / 计数代理 ${PROXY_PORT}`,
   );
-  lines.push(`- 验证对象：\`demo/backend\`（工单 + 营收双端点）+ \`packages/lang-core\` 契约模块 + \`demo/frontend\`（双场景）`);
+  lines.push(`- 验证对象：\`demo/backend\`（工单 + 营收双端点 + 通用 mock 端点）+ \`packages/lang-core\` 契约模块 + \`demo/frontend\`（契约自动发现多场景）`);
   lines.push(
-    `- 本章覆盖：既有工单场景断言全部保持通过；营收场景新增断言（生成仅白名单字段/autoFixed 修复、publish 固化、收藏页经适配器真实命中营收端点、两次取数数据变化）`,
+    `- 本章覆盖：既有工单/营收场景断言全部保持通过；营收场景断言（生成仅白名单字段/autoFixed 修复、publish 固化、收藏页经适配器真实命中营收端点、两次取数数据变化）`,
+  );
+  lines.push(
+    `- 本章新增（G 组）：模拟数据自动识别 —— /api/scenarios 契约自动发现 inventory、场景切换器三场景 SSR、未知场景 400、inventory 通用看板生成（仅白名单字段且 validateLang 过）、固化、适配器命中 /api/v1/mock/list_inventory 真实数据、修改 mock JSON 后下一取数反映变化（热更新）`,
   );
   lines.push(`- 结果：**${passed}/${results.length} 断言通过**${failedCount === 0 ? "" : `（${failedCount} 项失败）`}`);
   lines.push("");
@@ -821,9 +1009,11 @@ function appendReport(startedAt, info) {
   lines.push(`  # 营收场景：-d '{"scenario":"revenue","messages":[{"role":"user","content":"做一个企业营收 BI 大屏：…"}]}'`);
   lines.push(`curl -X POST http://localhost:${FRONTEND_PORT}/api/publish ...  # D/D2：固化（dsl + contractVersion=3 + 各场景 projectionHash）`);
   lines.push(`curl http://localhost:${FRONTEND_PORT}/api/published          # D/D2：收藏列表（含两场景记录）`);
+  lines.push(`curl http://localhost:${FRONTEND_PORT}/api/scenarios         # G：契约自动发现（tickets/revenue/inventory…）`);
   lines.push(`# E/E2：契约适配器（compileContract + 注入 fetch）经计数代理（127.0.0.1:${PROXY_PORT}）命中 demo/backend`);
   lines.push(`curl 'http://127.0.0.1:${BACKEND_PORT}/api/v1/tickets?days=7&status=open'   # 工单后端直查对照`);
   lines.push(`curl 'http://127.0.0.1:${BACKEND_PORT}/api/v1/revenue?months=12&segment=all'  # 营收后端直查对照`);
+  lines.push(`curl 'http://127.0.0.1:${BACKEND_PORT}/api/v1/mock/list_inventory'  # G：通用 mock 端点（读 mock-data/list_inventory.json）`);
   lines.push("```");
   lines.push("");
   lines.push(`## 断言结果（${passed}/${results.length}）`);
@@ -864,6 +1054,22 @@ function appendReport(startedAt, info) {
   lines.push(`# 营收: ${esc(snippets.revenuePublishRecord ?? "(缺失)")}`);
   lines.push("```");
   lines.push("");
+  lines.push(`### 模拟数据自动识别（G 组）发现结果与 inventory 生成`);
+  lines.push("");
+  lines.push("```text");
+  lines.push(`# /api/scenarios 发现: ${esc(snippets.scenariosList ?? "(缺失)")}`);
+  lines.push(`# inventory 契约管线报告:`);
+  lines.push(esc(snippets.inventoryChatReport ?? "(缺失)"));
+  lines.push(`# inventory fullDsl（通用看板合成，节选前 14 行）:`);
+  lines.push(esc((snippets.inventoryFullDsl ?? "").split("\n").slice(0, 14).join("\n")));
+  lines.push("```");
+  lines.push("");
+  lines.push(`### 固化记录（inventory，G 组）`);
+  lines.push("");
+  lines.push("```json");
+  lines.push(`# 库存: ${esc(snippets.inventoryPublishRecord ?? "(缺失)")}`);
+  lines.push("```");
+  lines.push("");
   lines.push(`### 适配器两次取数（经计数代理，投影后 x 侧形状）`);
   lines.push("");
   lines.push("```text");
@@ -871,15 +1077,18 @@ function appendReport(startedAt, info) {
   lines.push(`# 工单 3.5s 后: ${esc(snippets.adapterSecond ?? "")}`);
   lines.push(`# 营收第一次: ${esc(snippets.revenueAdapterFirst ?? "")}`);
   lines.push(`# 营收 3.5s 后: ${esc(snippets.revenueAdapterSecond ?? "")}`);
+  lines.push(`# 库存第一次（mock JSON 静态数据）: ${esc(snippets.inventoryAdapterFirst ?? "")}`);
+  lines.push(`# 库存 mock 热更新后: ${esc(snippets.inventoryAdapterHot ?? "")}`);
   lines.push(`# 代理观测请求: ${esc(snippets.proxyRequests ?? "")}`);
   lines.push(`# 工单后端时变: ${esc(snippets.backendTimeVary ?? "")}`);
   lines.push(`# 营收后端时变: ${esc(snippets.revenueTimeVary ?? "")}`);
   lines.push("```");
   lines.push("");
-  lines.push(`### 指纹一致性（两契约各自计算）`);
+  lines.push(`### 指纹一致性（三契约各自计算）`);
   lines.push("");
   lines.push(`- 工单：脚本独立计算 projectionHash = \`${info.myHash}\`；/api/chat 报告 = \`${info.reportedHash}\`；/api/publish 持久化 = \`${info.record?.projectionHash ?? "(缺失)"}\``);
   lines.push(`- 营收：脚本独立计算 projectionHash = \`${info.myRevenueHash}\`；/api/chat 报告 = \`${info.reportedRevenueHash}\`；/api/publish 持久化 = \`${info.revRecord?.projectionHash ?? "(缺失)"}\``);
+  lines.push(`- 库存：脚本独立计算 projectionHash = \`${info.myInventoryHash}\`；/api/scenarios = \`${info.inventoryHash ?? "(缺失)"}\`；/api/publish 持久化 = \`${info.inventoryRecord?.projectionHash ?? "(缺失)"}\``);
   lines.push("");
   lines.push(`## 营收场景人工验证清单（新增，按顺序操作）`);
   lines.push("");
@@ -892,6 +1101,20 @@ function appendReport(startedAt, info) {
   lines.push(`| 5 | 营收大屏 | 打开营收收藏条目 /published/[id] | 徽标「● 最后刷新 hh:mm:ss」「轮询 30s」「REST 基址」「工具 list_revenue」「契约 v3 · 营收 hash」；表格为真实后端数据（月份/业务线/地区/营收/订单量五列） |`);
   lines.push(`| 6 | 30s 周期刷新 | 停留约 35~65 秒 | 「最后刷新」角标每 30 秒更新；当月行营收/订单量随后端每 5 秒新订单增长，地区占比饼图微移，ARPU 随重算变化 |`);
   lines.push(`| 7 | 筛选联动 | 在大屏切换「时间范围/业务线」下拉 | Query 参数随 $months/$segment 变化重查（行数变为 N 月 × 4 地区）；点「立即刷新」按钮立即重取（@Run 强制 invalidate） |`);
+  lines.push("");
+  lines.push(`## 模拟数据自动识别人工验证清单（G 组新增：人工补充场景 → 免改码免重启生效）`);
+  lines.push("");
+  lines.push(`| # | 验收点 | 操作步骤 | 预期现象 |`);
+  lines.push(`| --- | --- | --- | --- |`);
+  lines.push(`| 1 | 内置范本 | 打开前台首页 | 场景切换器含「工单看板 / 企业营收 BI / 库存看板」三个按钮；切到「库存看板」出现「生成库存看板」提问模板（通用场景自动生成） |`);
+  lines.push(`| 2 | 库存生成 | 切到「库存看板」，点快捷指令「库存看板」 | 时间线显示「剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）」；对话内渲染通用看板（仓库筛选下拉 + KPI 卡 + 趋势图 + 明细表 + 立即刷新按钮） |`);
+  lines.push(`| 3 | 固化与大屏 | 点「★ 收藏固化」→ 打开 /published/[id] | 徽标「工具 list_inventory」「轮询 30s」；表格为 mock-data/list_inventory.json 真实数据（sku/name/stock/warehouse/day 五列，14 行） |`);
+  lines.push(`| 4 | mock 数据热更新 | 编辑 demo/backend/mock-data/list_inventory.json（如改某行 stock_qty），保存后等待 ≤30s | 下个轮询周期大屏即反映新值（mtime 缓存重读，无需重启任何进程） |`);
+  lines.push(`| 5 | 人工补充新场景 | 复制 inventory 两文件改名（如 contracts/assets.contract.json + mock-data/list_assets.json，改 tool/字段），**刷新浏览器** | 场景切换器自动出现新场景按钮 + 提问模板；生成→固化→大屏轮询全链路可用（不改代码、不重启） |`);
+  lines.push("");
+  lines.push(
+    `> 机制不变性备注：模拟数据自动识别复用同一条 契约扫描（validateContract）→ compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询 管线；新增仅为契约文件 + mock 数据文件 + 通用看板合成器（generateGenericDashboard）。`,
+  );
   lines.push("");
   lines.push(
     `> 机制不变性备注：营收场景与工单场景共用同一条 compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询管线；新增仅为一份契约 JSON + 场景入口路由。`,
@@ -913,10 +1136,13 @@ main().catch((err) => {
     appendReport(new Date(), {
       myHash: "(中止，未计算)",
       myRevenueHash: "(中止，未计算)",
+      myInventoryHash: "(中止，未计算)",
       reportedHash: "(未解析)",
       reportedRevenueHash: "(未解析)",
+      inventoryHash: "(未解析)",
       record: null,
       revRecord: null,
+      inventoryRecord: null,
     });
   } catch {
     /* 报告生成失败不掩盖原始错误 */

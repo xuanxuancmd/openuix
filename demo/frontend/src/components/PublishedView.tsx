@@ -4,8 +4,9 @@
  * 收藏页/大屏（/published/[id]）—— 同一份 DSL 的动态渲染（设计文档 v1.1 §10.4）。
  *
  * - toolProvider = 契约适配器（compileContract 生成的 y→x 投影代码），
- *   真实调用 demo/backend（默认 http://localhost:3999）；双契约工具同时注册
- *   （list_tickets + list_revenue），Renderer 按 DSL 中 Query 的工具名自动路由；
+ *   真实调用 demo/backend（默认 http://localhost:3999）；全部已发现契约的工具
+ *   同时注册（Renderer 按 DSL 中 Query 的工具名自动路由）；rest.path 请求失败
+ *   （如 404/连接失败）时适配器回落契约 fixture —— 无后端数据大屏仍可渲染；
  * - refreshInterval 周期轮询来自数据层模板（Query 第 4 参，契约注入 30s），
  *   后端数据时变 → 相邻轮询肉眼可见变化；
  * - 「最后刷新时间」角标随每次成功取数更新（含首查，两场景同样生效）；
@@ -14,7 +15,7 @@
 import { useMemo, useState } from "react";
 import { Renderer } from "@openuidev/react-lang";
 import { openuiLibrary } from "@openuidev/react-ui";
-import { adaptersForBackend } from "@/lib/contract";
+import { adaptersForBackend, type Contract } from "@/lib/contract";
 
 export interface PublishedViewProps {
   id: string;
@@ -25,6 +26,8 @@ export interface PublishedViewProps {
   projectionHash: string;
   /** 该 DSL 数据层引用的契约工具名（服务端按 DSL 路由，用于徽标展示）。 */
   tool: string;
+  /** 全部已发现契约（server 侧扫描注入；适配器按 DSL 工具名自动路由）。 */
+  contracts: Contract[];
   /** demo/backend REST 基址（server 侧读取环境变量后注入）。 */
   backendBase: string;
   /** 契约注入的轮询周期（秒）。 */
@@ -46,12 +49,13 @@ export function PublishedView(props: PublishedViewProps) {
     projectionHash,
     publishedAt,
     tool,
+    contracts,
   } = props;
 
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [errors, setErrors] = useState<ErrorBadge[]>([]);
 
-  const adapters = useMemo(() => adaptersForBackend(backendBase), [backendBase]);
+  const adapters = useMemo(() => adaptersForBackend(backendBase, contracts), [backendBase, contracts]);
 
   // 契约适配器 toolProvider：Query 的每次执行（首查 / 筛选变化 / 周期轮询）都走这里；
   // 每个契约工具各自包装 —— 角标在任一工具取数成功后更新。

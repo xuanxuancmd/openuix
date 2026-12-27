@@ -2,22 +2,26 @@
  * POST /api/chat —— 宿主生成编排（设计文档 v1.1 §9.1 + §14.3）。
  *
  * 输入：AG-UI 形状 { messages, scenario }（fetchLLM identityMessageFormat 原样转发
- *       消息数组；scenario 由宿主前端注入 —— "tickets" 工单看板 / "revenue" 企业营收 BI，
- *       缺省 "tickets"，保持既有行为不变）。
+ *       消息数组；scenario 由宿主前端注入 —— 契约文件名如 "tickets"/"revenue"/
+ *       "inventory"，缺省回落内置工单场景）。
  * 输出：AG-UI SSE 事件流（agUIAdapter 按行解析）：
  *   - 分段 1（markdown 文本）：契约管线报告（剥离/修复/校验/重试）；
  *   - 分段 2：fullDsl（组件树 + 注入的契约数据层模板）→ 对话内 GenUI 静态渲染（§10.2 方案 A）。
  *
- * 场景切换零平行管线：按 scenario 参数选契约（compileContract 产物）+ 组装
- * 对应系统提示词（官方 generateSystemPrompt + contractPromptOptions），生成闭环
- * （stripDataLayer → repair → validateLang → 反思重试）与 MOCK 生成器为同一条代码路径。
+ * 场景切换零平行管线：scenario 参数按**发现列表**校验（每请求实时扫描
+ * contracts/*.contract.json —— 人工补充的模拟数据场景免重启可用）；命中后
+ * compileContract 产物 + 官方 generateSystemPrompt 组装对应系统提示词，
+ * 生成闭环（stripDataLayer → repair → validateLang → 反思重试）与 MOCK 生成器
+ * 为同一条代码路径。未知场景 400（不静默回落）。
  *
  * LLM 接入：
  *   - OPENAI_API_KEY（可选 OPENAI_BASE_URL/OPENAI_MODEL/OPENAI_TIMEOUT_MS）→ 真实 OpenAI 兼容接口；
  *   - 否则（或 MOCK_LLM=1 强制）→ 确定性 MOCK 生成：零依赖、无 Key 可运行。
  */
+import { NextResponse } from "next/server";
 import { generateWithRepair, type GenerateResult, type LlmCall } from "@/lib/chat-pipeline";
-import { SCENARIOS, contractSummary, projectionHash, scenarioOf, type ScenarioId } from "@/lib/contract";
+import { contractSummary, type ScenarioBundle } from "@/lib/contract";
+import { discoverScenarios } from "@/lib/contract-registry";
 import { mockLLMGenerate } from "@/lib/mock-llm";
 import { agUiStreamResponse, chunkText, type ChatEvent } from "@/lib/sse";
 import { buildSystemPrompt } from "@/lib/system-prompt";
@@ -86,8 +90,8 @@ function extractConversation(
 }
 
 /** 契约管线报告（contract_pipeline 工具结果里的完整说明；按场景取契约指纹）。 */
-function reportText(result: GenerateResult, scenario: ScenarioId): string {
-  const s = contractSummary(scenario);
+function reportText(result: GenerateResult, bundle: ScenarioBundle): string {
+  const s = contractSummary(bundle);
   const r = result.report;
   const lines = [
     `🔧 契约管线报告 · ${r.mode === "mock" ? "MOCK_LLM 确定性生成" : "真实 LLM 生成"}`,
@@ -135,13 +139,35 @@ async function streamSegment(
 export async function POST(req: Request): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { messages?: unknown; scenario?: unknown };
   const { userPrompt, history } = extractConversation(body.messages);
-  const scenario = scenarioOf(body.scenario);
-  const { contract, compiled } = SCENARIOS[scenario];
   const { mode, note } = resolveMode();
+
+  // 契约自动发现：每请求实时扫描 contracts/*.contract.json（mtime 缓存复用编译产物）。
+  // scenario 参数按发现列表校验：缺省回落内置工单场景；未知场景 400（不静默回落）。
+  const scenarios = await discoverScenarios();
+  const scenarioParam = typeof body.scenario === "string" && body.scenario !== "" ? body.scenario : null;
+  let bundle: ScenarioBundle | null = null;
+  if (scenarioParam === null) {
+    bundle = scenarios.find((s) => s.id === "tickets") ?? scenarios[0] ?? null;
+  } else {
+    bundle = scenarios.find((s) => s.id === scenarioParam) ?? null;
+  }
+  if (!bundle) {
+    return NextResponse.json(
+      scenarioParam === null
+        ? { error: "contracts/ 目录未发现任何有效契约场景" }
+        : {
+            error: `未知场景 ${scenarioParam}（可用场景：${
+              scenarios.map((s) => s.id).join("、") || "无"
+            }）`,
+          },
+      { status: 400 },
+    );
+  }
+  const { contract, compiled } = bundle;
 
   return agUiStreamResponse(async (emit) => {
     const result = await generateWithRepair({
-      systemPrompt: buildSystemPrompt(scenario),
+      systemPrompt: buildSystemPrompt(bundle),
       userPrompt,
       history,
       rules: compiled.rules,
@@ -149,7 +175,8 @@ export async function POST(req: Request): Promise<Response> {
       mode,
       // MOCK 恒定响应原始 userPrompt：反思轮返回同一输出（确定性），
       // 若模板本身非法则重试耗尽后如实阻断 —— 与 §9.1 语义一致。
-      call: mode === "mock" ? async () => mockLLMGenerate(userPrompt, scenario) : openAICall(),
+      // 内置两场景走手写模板（含修复演示）；通用场景走 generateGenericDashboard。
+      call: mode === "mock" ? async () => mockLLMGenerate(userPrompt, bundle) : openAICall(),
     });
 
     // 分段 1（文本行）：autoFixed 摘要 —— 经自定义 ToolCallTimeline 常驻展示
@@ -161,7 +188,7 @@ export async function POST(req: Request): Promise<Response> {
     emit({
       type: "TOOL_CALL_RESULT",
       toolCallId: "contract-pipeline",
-      content: reportText(result, scenario),
+      content: reportText(result, bundle),
       ...(result.ok ? {} : { isError: true }),
     });
 
@@ -172,7 +199,7 @@ export async function POST(req: Request): Promise<Response> {
     } else {
       emit({
         type: "RUN_ERROR",
-        message: `契约校验未通过，生成已阻断（${note}，场景 ${scenario}，工具 ${contract.tool}）。详见 contract_pipeline 报告。`,
+        message: `契约校验未通过，生成已阻断（${note}，场景 ${bundle.id}，工具 ${contract.tool}）。详见 contract_pipeline 报告。`,
       });
     }
   });

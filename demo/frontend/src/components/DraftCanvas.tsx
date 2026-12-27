@@ -3,11 +3,10 @@
 /**
  * 右侧画布（AgentInterface.Workspace 槽 Mode C 自绘）—— 草稿静态预览 + 收藏固化入口。
  *
- * - 草稿渲染：§10.2 方案 B —— 把 compileContract 派生的契约 fixture 作为 stub
- *   toolProvider 传入 Renderer（同一份 DSL、无网络副作用；方案 A = 对话流内
- *   GenUIAssistantMessage 默认不传 toolProvider，两侧机制均出自修订版文档）。
- *   双场景注册两个工具（list_tickets + list_revenue），Renderer 按 DSL 中
- *   Query 的工具名自动路由到对应契约的 fixture；
+ * - 草稿渲染：§10.2 方案 B —— 把契约 fixture 作为 stub toolProvider 传入
+ *   Renderer（同一份 DSL、无网络副作用；方案 A = 对话流内 GenUIAssistantMessage
+ *   默认不传 toolProvider，两侧机制均出自修订版文档）。场景列表由 SSR 注入
+ *   （契约自动发现），按 DSL 中 Query 的工具名自动路由到对应契约的 fixture；
  * - 收藏固化：POST /api/publish {dsl, contractVersion, projectionHash}（服务端
  *   按 DSL 工具名路由到对应契约过固化闸门：S12 指纹 + S8 复检）；
  * - 收藏列表：GET /api/published，点击进入独立大屏 /published/[id]。
@@ -15,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseMessage, Renderer } from "@openuidev/react-lang";
 import { openuiLibrary, useThread, type Message } from "@openuidev/react-ui";
-import { SCENARIOS, projectionHash, scenarioForDsl } from "@/lib/contract";
+import { detectToolFromDsl, type ScenarioInfo } from "@/lib/contract";
 
 interface PublishedItem {
   id: string;
@@ -46,32 +45,38 @@ function formatTime(ts: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function DraftCanvas() {
+export interface DraftCanvasProps {
+  /** SSR 注入的已发现场景（契约自动发现；fixture 与固化指纹均来自该列表）。 */
+  scenarios: ScenarioInfo[];
+}
+
+export function DraftCanvas({ scenarios }: DraftCanvasProps) {
   const messages = useThread((s) => s.messages);
 
   const dsl = useMemo(() => extractLatestDsl(messages), [messages]);
-  // 场景路由：按草稿里 Query 的工具名选契约（摘要角标 / 固化指纹同源）
-  const scenario = useMemo(() => (dsl ? scenarioForDsl(dsl) : SCENARIOS.tickets), [dsl]);
+  // 场景路由：按草稿里 Query 的工具名在发现列表中定位（摘要角标 / 固化指纹同源）
+  const info = useMemo(
+    () => (dsl ? scenarios.find((s) => s.tool === detectToolFromDsl(dsl)) ?? scenarios[0] : scenarios[0]),
+    [dsl, scenarios],
+  );
   const summary = useMemo(
     () => ({
-      tool: scenario.contract.tool,
-      contractVersion: scenario.contract.contractVersion,
-      projectionHash: projectionHash(scenario.contract),
+      tool: info?.tool ?? "(未发现场景)",
+      contractVersion: info?.contractVersion ?? 0,
+      projectionHash: info?.projectionHash ?? "-",
     }),
-    [scenario],
+    [info],
   );
 
   const [items, setItems] = useState<PublishedItem[]>([]);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
 
-  // §10.2 方案 B：双契约 fixture 作 stub provider —— 草稿静态渲染（按 DSL 工具名路由）
+  // §10.2 方案 B：全部已发现契约的 fixture 作 stub provider —— 草稿静态渲染
+  // （按 DSL 工具名路由；契约自动发现的新场景无需改动本组件即可参与）
   const fixtureProvider = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.values(SCENARIOS).map(({ compiled }) => [compiled.rules.tool, async () => compiled.fixture]),
-      ),
-    [],
+    () => Object.fromEntries(scenarios.map((s) => [s.tool, async () => s.fixture])),
+    [scenarios],
   );
 
   const refreshList = useCallback(async () => {
@@ -132,7 +137,7 @@ export function DraftCanvas() {
           <button
             type="button"
             className="demo-btn demo-btn--primary"
-            disabled={!dsl || publishing}
+            disabled={!dsl || !info || publishing}
             onClick={publish}
             title={dsl ? "固化闸门：契约指纹 + validateLang 复检通过后持久化" : "先生成一份草稿"}
           >
@@ -153,7 +158,7 @@ export function DraftCanvas() {
           <div className="demo-canvas-pane__empty">
             <p style={{ margin: 0, fontWeight: 600 }}>画布待生成</p>
             <p style={{ margin: 0 }}>
-              在左侧对话选择场景（工单看板 / 企业营收 BI）并描述你想要的看板（试试快捷指令），
+              在左侧对话选择场景（契约自动发现：工单看板 / 企业营收 BI / 库存看板…或你补充的场景）并描述你想要的看板（试试快捷指令），
               AI 生成通过契约校验的 DSL 后，这里会以契约 fixture 静态渲染；点击「收藏固化」进入动态刷新大屏。
             </p>
           </div>

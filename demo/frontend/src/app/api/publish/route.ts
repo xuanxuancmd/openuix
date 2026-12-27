@@ -1,7 +1,8 @@
 /**
  * POST /api/publish —— 固化闸门（设计文档 v1.1 §10.3）：
  *
- *   1. 按 DSL 中 Query 工具名自动路由到对应契约（工单 list_tickets / 营收 list_revenue）；
+ *   1. 按 DSL 中 Query 工具名在**发现列表**中自动路由到对应契约（每请求实时
+ *      扫描 contracts/*.contract.json —— 工单/营收/库存/人工补充场景同一条路径）；
  *   2. contractVersion 必须与该契约当前版本一致；
  *   3. projectionHash 必须与该契约当前重算值一致（S12 契约漂移拦截）；
  *   4. validateLang 复检 fullDsl（S8：含注入数据层模板后的完整校验）；
@@ -10,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { validateLang } from "@openuidev/lang-core";
 import { projectionHash, scenarioForDsl } from "@/lib/contract";
+import { discoverScenarios } from "@/lib/contract-registry";
 import { addPublished } from "@/lib/published-store";
 
 export const runtime = "nodejs";
@@ -28,9 +30,17 @@ export async function POST(req: Request): Promise<Response> {
       ? body.title.trim().slice(0, 80)
       : "未命名看板";
 
-  // 场景路由：按 DSL 中 Query 工具名选契约（无 Query 语句的 DSL 回落工单契约，
-  // 行为与单场景时代一致 —— 仍然会被第 4 步 validateLang 拦下非法字段）
-  const { contract, compiled } = scenarioForDsl(body.dsl);
+  // 场景路由：按 DSL 中 Query 工具名在发现列表中选契约（契约自动发现）。
+  // 发现列表为空（contracts/ 目录无有效契约）→ 503；未注册工具回落内置工单
+  // 契约，仍然会被第 4 步 validateLang 拦下非法字段。
+  const scenarios = await discoverScenarios();
+  if (scenarios.length === 0) {
+    return NextResponse.json(
+      { error: "contracts/ 目录未发现任何有效契约场景，无法固化" },
+      { status: 503 },
+    );
+  }
+  const { contract, compiled } = scenarioForDsl(scenarios, body.dsl);
 
   // S12：契约版本与投影指纹必须与该场景当前契约一致
   if (body.contractVersion !== contract.contractVersion) {

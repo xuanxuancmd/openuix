@@ -4,7 +4,8 @@
 // 用途：为 OpenUI 收藏页「动态 REST 周期刷新」演示提供随时演化、肉眼可见变化的数据源，
 //      对应《OpenUI数据绑定与动态REST刷新实现设计方案》§4.2 契约中 backendSchema 的落地，
 //      即时序图 11.1 里的 "RS 真实 REST 接口" 一角。含两个示例场景的数据源：
-//      工单（/api/v1/tickets）与企业营收 BI（/api/v1/revenue，第二个示例场景）。
+//      工单（/api/v1/tickets）与企业营收 BI（/api/v1/revenue，第二个示例场景），
+//      以及通用 mock 端点（/api/v1/mock/<tool>，模拟数据自动识别体系）。
 //
 // 特性：
 //   - 零第三方依赖：仅用 Node.js 内置模块（node:http），ESM .mjs，无需 install。
@@ -16,6 +17,10 @@
 //     多字段/多指标网格数据（stat_month × biz_line × region_name 单元格），
 //     形状严格：{"records":[{stat_month,biz_line,region_name,rev_amount,ord_cnt}],
 //     "meta":{total_rows,total_revenue,total_orders,arpu}}（y 侧命名同样刻意不同于 x 侧）。
+//   - GET /api/v1/mock/<tool>：通用 mock 端点（模拟数据自动识别体系）—— 从
+//     mock-data/ 目录读 <tool>.json（静态对象原样返回）或 <tool>.mjs（模块导出
+//     数据或返回数据的函数，每次请求动态求值）；带 mtime 缓存（文件变更即重读
+//     —— 人工改 JSON 后下个轮询周期生效）；未找到 404；目录不存在时自动创建。
 //   - 内存 store + 定时演化（两个场景各自演化，互不干扰）：相邻两次请求结果必然不同，
 //     30s 轮询刷新肉眼可见。
 //   - CORS：允许 localhost 前端 dev 直连（预检已放行 Content-Type / Authorization 头）。
@@ -23,6 +28,9 @@
 // 启动：node demo/backend/server.mjs（默认 http://127.0.0.1:3999，详见 README.md）
 
 import http from "node:http";
+import { promises as fsp } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // ---------------------------------------------------------------------------
 // 配置（环境变量可覆盖，说明见 README.md）
@@ -286,6 +294,111 @@ const tickTimer = setInterval(() => {
 tickTimer.unref(); // 不阻止进程退出（由 HTTP 服务句柄负责保活）
 
 // ---------------------------------------------------------------------------
+// 通用 mock 端点（模拟数据自动识别体系）：GET /api/v1/mock/<tool>
+//
+// 人工补充模拟数据的后台数据源：契约 rest.path 指到 /api/v1/mock/<tool>，再往
+// mock-data/ 目录放 <tool>.json（静态对象，原样返回）或 <tool>.mjs（模块导出
+// 数据或返回数据的函数，每次请求动态求值）。带 mtime 缓存 —— 文件内容变更后
+// 下一个请求即重读（人工改 JSON 后下个轮询周期生效）；未找到 404；目录不存在
+// 时自动创建。零第三方依赖，与工单/营收端点同进程同 CORS 策略。
+// ---------------------------------------------------------------------------
+const MOCK_DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "mock-data");
+
+/** 工具名白名单：字母/数字开头，仅允许 字母/数字/下划线/连字符（拒绝路径穿越）。 */
+const MOCK_TOOL_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** mtime 缓存：json 缓存解析结果；mjs 缓存已导入模块（mtimeMs 变化才重新 import）。 */
+const mockCache = new Map(); // key: "json:<tool>" | "mjs:<tool>" → { mtimeMs, size, data?, mod? }
+let mockDirEnsured = false;
+
+async function ensureMockDir() {
+  if (mockDirEnsured) return;
+  await fsp.mkdir(MOCK_DATA_DIR, { recursive: true }); // 目录不存在时自动创建
+  mockDirEnsured = true;
+}
+
+/** 读某工具的 mock 数据：json 优先于 mjs；两者皆无返回 undefined（→ 404）。 */
+async function loadMockData(tool, searchParams) {
+  await ensureMockDir();
+
+  const jsonPath = path.join(MOCK_DATA_DIR, `${tool}.json`);
+  let stat = null;
+  try {
+    stat = await fsp.stat(jsonPath);
+  } catch {
+    /* 无 .json，继续找 .mjs */
+  }
+  if (stat?.isFile()) {
+    const key = `json:${tool}`;
+    const hit = mockCache.get(key);
+    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.data;
+    const data = JSON.parse(await fsp.readFile(jsonPath, "utf8")); // 静态对象，原样返回
+    mockCache.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, data });
+    return data;
+  }
+
+  const mjsPath = path.join(MOCK_DATA_DIR, `${tool}.mjs`);
+  try {
+    stat = await fsp.stat(mjsPath);
+  } catch {
+    stat = null;
+  }
+  if (stat?.isFile()) {
+    const key = `mjs:${tool}`;
+    const hit = mockCache.get(key);
+    let mod = hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size ? hit.mod : null;
+    if (!mod) {
+      // cache-busting 查询串强制 Node 重读已变更的 ESM 模块（import 有模块级缓存）
+      mod = await import(`${pathToFileURL(mjsPath).href}?v=${stat.mtimeMs}`);
+      mockCache.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, mod });
+    }
+    // 支持两种导出：export default <数据|函数> 或 export const data = <数据|函数>
+    const exported = mod.default ?? mod.data ?? null;
+    if (exported === null) {
+      throw new Error(`${tool}.mjs 必须以 export default 或 export const data 导出数据/函数`);
+    }
+    // 函数则每次请求动态求值（透传查询参数对象，如 { warehouse: "SH01" }）
+    return typeof exported === "function"
+      ? await exported(Object.fromEntries(searchParams.entries()))
+      : exported;
+  }
+
+  return undefined;
+}
+
+function listMock(url, res) {
+  let tool;
+  try {
+    tool = decodeURIComponent(url.pathname.slice("/api/v1/mock/".length));
+  } catch {
+    tool = "";
+  }
+  if (!MOCK_TOOL_RE.test(tool)) {
+    return sendJson(res, 404, {
+      error: { code: "not_found", message: `no mock data for tool '${tool}' (expected mock-data/${tool}.json or .mjs)` },
+    });
+  }
+
+  loadMockData(tool, url.searchParams)
+    .then((data) => {
+      if (data === undefined) {
+        return sendJson(res, 404, {
+          error: {
+            code: "not_found",
+            message: `no mock data for tool '${tool}' (expected mock-data/${tool}.json or .mjs)`,
+          },
+        });
+      }
+      return sendJson(res, 200, data);
+    })
+    .catch((err) => {
+      sendJson(res, 500, {
+        error: { code: "mock_data_error", message: err instanceof Error ? err.message : String(err) },
+      });
+    });
+}
+
+// ---------------------------------------------------------------------------
 // HTTP：路由 + CORS + 契约形状
 // ---------------------------------------------------------------------------
 function corsHeaders() {
@@ -337,6 +450,15 @@ const SERVICE_INFO = {
       },
       response:
         '{ "records": [{ "stat_month", "biz_line", "region_name", "rev_amount", "ord_cnt" }], "meta": { "total_rows", "total_revenue", "total_orders", "arpu" } }',
+    },
+    {
+      method: "GET",
+      path: "/api/v1/mock/{tool}",
+      query: {
+        "<筛选参数>": "透传给 <tool>.mjs 导出函数的第一个参数（<tool>.json 静态文件忽略）",
+      },
+      response:
+        "mock-data/<tool>.json 的原样内容（或 <tool>.mjs 导出的数据/函数返回值；mtime 缓存，文件变更即重读）",
     },
   ],
   note:
@@ -464,6 +586,14 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === "/api/v1/revenue") {
     if (req.method === "GET") return listRevenue(url, res);
+    res.setHeader("Allow", "GET, OPTIONS");
+    return sendJson(res, 405, {
+      error: { code: "method_not_allowed", message: `${req.method} is not supported here` },
+    });
+  }
+
+  if (url.pathname.startsWith("/api/v1/mock/")) {
+    if (req.method === "GET") return listMock(url, res);
     res.setHeader("Allow", "GET, OPTIONS");
     return sendJson(res, 405, {
       error: { code: "method_not_allowed", message: `${req.method} is not supported here` },

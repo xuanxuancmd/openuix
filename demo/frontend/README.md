@@ -1,33 +1,42 @@
-# demo/frontend —— 前台 Demo（左 1/3 对话 + 右画布 · 双场景）
+# demo/frontend —— 前台 Demo（左 1/3 对话 + 右画布 · 契约自动发现多场景）
 
 Next.js 独立应用（结构参考 `examples/agent-frameworks/vercel-ai-sdk`，置于 `demo/frontend/`，**不注册进 examples 目录体系**）。验证《OpenUI 数据绑定与动态 REST 刷新实现设计方案》（v1.1）的核心闭环：
 
 > **AI 草稿（静态）→ 收藏固化 → 收藏页动态 REST 周期刷新**
 
-含两个示例场景（同一契约管线零改动复用，验证「复杂场景机制不变」）：
+内置示例场景（同一契约管线零改动复用，验证「复杂场景机制不变」）：
 
 - **工单看板**（契约 `list_tickets`）：按时间范围/状态筛选，KPI + 明细表；
 - **企业营收 BI**（契约 `list_revenue`）：复杂注入数据 —— 多字段（月/业务线/地区）、多指标
   （营收/订单量/ARPU）、多图表（LineChart 月度趋势 + Series、BarChart 业务线对比、
   PieChart 地区占比 + Slice、KPI 卡 @Sum/@Avg/@Round、Table 明细）、Select 筛选联动、
-  手动刷新 Button + `Action([@Run(datarevenue)])`。
+  手动刷新 Button + `Action([@Run(datarevenue)])`；
+- **库存看板**（契约 `list_inventory`）：**模拟数据自动识别体系**的内置范本 —— 契约指向
+  通用 mock 端点 `/api/v1/mock/list_inventory`（`demo/backend/mock-data/list_inventory.json`），
+  通用看板由 `generateGenericDashboard` 按契约 modelView 合成（筛选行 + KPI + 趋势 + 明细表）。
+
+**场景注册表已改为契约目录自动发现**（`src/lib/contract-registry.ts` 每请求实时扫描
+`contracts/*.contract.json`，`GET /api/scenarios` 为发现入口）：人工把新契约 + mock 数据
+两个文件放进目录，**刷新浏览器即出现新场景**（不改代码、不重启）；完整指南与示例见
+仓库根 `AGENTS.md` 第 7 节。
 
 三部分拓扑（宿主服务端点全部由本应用的 Next.js API routes 承担，`demo/backend` 保持纯业务 REST）：
 
 ```
 浏览器
  ├─ 首页（对话 + 画布）
- │   ├─ 左：AgentInterface 对话区（ThreadHeader 场景入口「工单看板 / 企业营收 BI」
- │   │      + starters 快捷指令随场景切换；fetchLLM → /api/chat，AG-UI SSE 流）
+ │   ├─ 左：AgentInterface 对话区（ThreadHeader 场景入口「工单看板 / 企业营收 BI / 库存看板…」
+ │   │      + starters 快捷指令随场景动态生成；fetchLLM → /api/chat，AG-UI SSE 流）
  │   └─ 右：画布（草稿 fixture 静态预览 + 收藏固化 + 收藏列表）
  ├─ Next.js API routes（宿主服务端，本应用内）
- │   ├─ POST /api/chat      按场景参数选契约 → 同一 compileContract + 官方 generateSystemPrompt
- │   │                      管线组装提示词 + 生成闭环（§9.1；零平行管线）
- │   ├─ POST /api/publish   固化闸门（按 DSL 工具名路由契约；S8 复检 + S12 指纹）
+ │   ├─ POST /api/chat      scenario 参数按发现列表校验（未知 400）→ 同一 compileContract
+ │   │                      + 官方 generateSystemPrompt 管线组装提示词 + 生成闭环（§9.1）
+ │   ├─ GET  /api/scenarios 契约自动发现（每请求实时扫描 contracts/，mtime 缓存）
+ │   ├─ POST /api/publish   固化闸门（按 DSL 工具名在发现列表路由契约；S8 复检 + S12 指纹）
  │   └─ GET  /api/published 收藏列表
- └─ /published/[id] 收藏大屏（同一 DSL + 双契约适配器 toolProvider 直连 demo/backend，
-      Renderer 按 DSL 中 Query 工具名自动路由；refreshInterval=30s 周期轮询
-      + 「最后刷新时间」角标 + 「工具」徽标）
+ └─ /published/[id] 收藏大屏（同一 DSL + 全部已发现契约的适配器 toolProvider 直连
+      demo/backend，Renderer 按 DSL 中 Query 工具名自动路由；REST 失败回落契约 fixture；
+      refreshInterval=30s 周期轮询 + 「最后刷新时间」角标 + 「工具」徽标）
 ```
 
 ## 快速开始（3 步）
@@ -111,11 +120,14 @@ $env:PORT="3001"; $env:NEXT_DIST_DIR=".next-e2e"; $env:TICKET_BACKEND="http://lo
 ## MOCK_LLM 说明
 
 - **无任何外部依赖、无 API Key 即可运行**（端到端验证的前置条件）；
-- 纯函数确定性输出：同一（场景 × 提示词）永远得到同一组件树；按关键词在
-  「看板 / 图表 / 表格」三个模板间分支（两场景各有三套）；
-- 每个场景模板都**故意**包含：一个契约别名表可修的错误字段（工单 `data.rows.subject`；
+- 纯函数确定性输出：同一（场景 × 提示词）永远得到同一组件树；内置两场景按关键词在
+  「看板 / 图表 / 表格」三个模板间分支；**无手写模板的场景（契约自动发现，如库存）
+  由 `generateGenericDashboard` 按契约 modelView 合成模板化看板**（筛选行 + KPI 卡 +
+  趋势图 + 明细表，零错误直出）；
+- 内置两场景的模板**故意**包含：一个契约别名表可修的错误字段（工单 `data.rows.subject`；
   营收 `datarevenue.rows.rev_amount`）+ 一段越权数据层（工单 2 条；营收 3 条），用于演示
-  `stripDataLayer → repair(别名修复) → validateLang` 修复链与 S1 剥离；
+  `stripDataLayer → repair(别名修复) → validateLang` 修复链与 S1 剥离；通用场景只带越权
+  数据层（剥离演示），字段全部来自契约（零修复直出）；
 - 生成闭环（§9.1）对 MOCK 与真实模式同一条代码路径：校验失败时反思回灌重试 ≤2，
   仍失败则 `RUN_ERROR` 阻断（聊天显示错误 Callout）。
 
@@ -123,14 +135,15 @@ $env:PORT="3001"; $env:NEXT_DIST_DIR=".next-e2e"; $env:TICKET_BACKEND="http://lo
 
 | 文档机制 | 落地 |
 | --- | --- |
-| §5/§6.2 契约编译 + 官方管线投喂 | `src/lib/contract.ts`（双场景注册表 SCENARIOS：compileContract/validateContract + 按 DSL 工具名路由）、`src/lib/system-prompt.ts`（按场景缓存的 generateSystemPrompt + contractPromptOptions）；组件库规格由 `scripts/gen-library-spec.mjs` 从 `src/library.ts` 生成 → `src/generated/spec.json` |
-| §9.1 生成闭环（剥离→repair→validate→反思≤2→拼接数据层） | `src/lib/chat-pipeline.ts` + `src/app/api/chat/route.ts`（scenario 参数选契约；MOCK 模板在 `src/lib/mock-llm.ts`，两场景共用修复链） |
-| §10.2 草稿静态渲染 | 画布 fixture provider（方案 B，双工具注册按 DSL 工具名路由）+ 对话内 defaults（方案 A，AgentInterface 默认行为） |
-| §10.3 固化闸门 | `src/app/api/publish/route.ts`（按 DSL 工具名路由契约后 S8 复检 + S12 projectionHash） |
-| §10.4 收藏页动态刷新 | `src/app/published/[id]/page.tsx` + `src/components/PublishedView.tsx`（双契约适配器 toolProvider、最后刷新时间角标、工具徽标、onError 结构化上屏） |
-| §4.2 契约（单一事实源） | `contracts/tickets.contract.json` + `contracts/revenue.contract.json`（与 demo/backend 双端点规格一致） |
-| §15 多契约变量名唯一化 | 营收契约 `modelView.var = datarevenue`（≠ 工单 `data`）；适配器/收藏/固化按 `Query("工具名")` 路由，两场景互不干扰 |
-| 布局硬性要求（左约 1/3 对话 + 右画布） | `AgentInterface` + `Workspace` 槽自绘（`src/app/page.tsx`），比例经 `src/app/globals.css` 最小覆盖（对话区 flex:1 / 画布 flex:2，均 420px 底线） |
+| §5/§6.2 契约编译 + 官方管线投喂 | `src/lib/contract-registry.ts`（契约自动发现：扫描 `contracts/*.contract.json` + validateContract + mtime 缓存）、`src/lib/contract.ts`（compileScenario/projectionHash/按 DSL 工具名路由/adaptersForBackend）、`src/lib/system-prompt.ts`（按场景对象缓存的 generateSystemPrompt + contractPromptOptions）；组件库规格由 `scripts/gen-library-spec.mjs` 从 `src/library.ts` 生成 → `src/generated/spec.json` |
+| §9.1 生成闭环（剥离→repair→validate→反思≤2→拼接数据层） | `src/lib/chat-pipeline.ts` + `src/app/api/chat/route.ts`（scenario 参数按发现列表校验，未知 400；MOCK 模板在 `src/lib/mock-llm.ts`，全场景共用修复链） |
+| §10.2 草稿静态渲染 | 画布 fixture provider（方案 B，全部已发现契约注册，按 DSL 工具名路由）+ 对话内 defaults（方案 A，AgentInterface 默认行为） |
+| §10.3 固化闸门 | `src/app/api/publish/route.ts`（按 DSL 工具名在发现列表路由契约后 S8 复检 + S12 projectionHash） |
+| §10.4 收藏页动态刷新 | `src/app/published/[id]/page.tsx` + `src/components/PublishedView.tsx`（全部已发现契约的适配器 toolProvider、REST 失败回落契约 fixture、最后刷新时间角标、工具徽标、onError 结构化上屏） |
+| §4.2 契约（单一事实源） | `contracts/*.contract.json`（tickets / revenue / inventory…，与 demo/backend 端点规格一致） |
+| §15 多契约变量名唯一化 | 营收契约 `modelView.var = datarevenue`（≠ 工单 `data` ≠ 库存 `datainventory`）；适配器/收藏/固化按 `Query("工具名")` 路由，场景互不干扰 |
+| 模拟数据自动识别 | `GET /api/scenarios`（发现入口）+ 首页 server component 每请求扫描注入 + `src/lib/starters.ts`（通用场景提问模板自动生成）；人工补充指南见仓库根 `AGENTS.md` 第 7 节 |
+| 布局硬性要求（左约 1/3 对话 + 右画布） | `AgentInterface` + `Workspace` 槽自绘（`src/app/page.tsx` server 入口 + `src/components/HomeClient.tsx` 客户端主体），比例经 `src/app/globals.css` 最小覆盖（对话区 flex:1 / 画布 flex:2，均 420px 底线） |
 
 ## 常用命令
 
@@ -144,8 +157,10 @@ node demo/e2e.mjs                     # 端到端验证（端口可用 E2E_FRONT
 
 ## 常见问题
 
-- **画布/收藏页不显示数据**：确认 `demo/backend` 已启动（默认 3999 端口），收藏页角标会显示实际请求的基址；改端口用 `TICKET_BACKEND` 环境变量。
-- **改动契约后收藏失效**：`projectionHash` 指纹不匹配是设计行为（S12）—— 重新生成草稿再固化。两契约指纹各自独立计算，工单收藏不受营收契约变更影响（反之亦然）。
+- **画布/收藏页不显示数据**：确认 `demo/backend` 已启动（默认 3999 端口），收藏页角标会显示实际请求的基址；改端口用 `TICKET_BACKEND` 环境变量。REST 请求失败时大屏回落契约 fixture 渲染（console.warn 留痕）—— 那只是兜底，不是后端健康。
+- **新增/修改契约后场景没出现**：场景注册表每请求实时扫描 `contracts/`，**刷新浏览器**即生效（无需重启）；确认文件名以 `.contract.json` 结尾且通过 validateContract（非法契约被跳过，server 控制台有 console.warn）。
+- **改动契约后收藏失效**：`projectionHash` 指纹不匹配是设计行为（S12）—— 重新生成草稿再固化。各契约指纹独立计算，互不影响。
+- **mock 数据改了没变化**：mock 端点按 mtime 缓存重读，保存文件后**下个轮询周期（默认 30s）**大屏即反映；确认改的是 `demo/backend/mock-data/<tool>.json`（静态）或 `.mjs` 导出。
 - **组件库规格**：`src/generated/spec.json` 由 `pnpm --dir demo/frontend gen:spec` 从 `src/library.ts`（react-ui `openuiLibrary`）生成，已入库；升级 react-ui 版本后重跑该命令。
 - **Windows 端口占用**：`demo/backend` 用 `PORT=3998 node demo/backend/server.mjs`（PowerShell：`$env:PORT="3998"; node demo/backend/server.mjs`），前台对应设置 `TICKET_BACKEND=http://localhost:3998`。
 - **同目录第二个 dev server 报 "Another next dev server is already running"**：Next 16 的 dev 锁在 distDir 下按项目目录互斥 —— 给第二个实例设 `NEXT_DIST_DIR`（如 `.next-e2e`）即可。
