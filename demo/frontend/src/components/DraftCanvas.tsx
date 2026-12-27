@@ -12,9 +12,12 @@
  * - 收藏列表：GET /api/published，点击进入独立大屏 /published/[id]。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { parseMessage, Renderer } from "@openuidev/react-lang";
-import { openuiLibrary, useThread, type Message } from "@openuidev/react-ui";
+import { Renderer } from "@openuidev/react-lang";
+import { openuiLibrary, useThread } from "@openuidev/react-ui";
 import { detectToolFromDsl, type ScenarioInfo } from "@/lib/contract";
+// 草稿 DSL 提取（与 LUI 的 DSL 调试面板同源，src/lib/latest-dsl.ts；原为本文件
+// 内部实现，本轮提取为共享 util —— 画布渲染与调试面板必须看到同一份草稿）
+import { extractLatestDsl } from "@/lib/latest-dsl";
 
 interface PublishedItem {
   id: string;
@@ -23,20 +26,6 @@ interface PublishedItem {
   contractVersion: number;
   projectionHash: string;
   publishedAt: number;
-}
-
-const ROOT_LINE = /(^|\n)\s*root\s*=/;
-
-/** 从线程消息里取最新一段"像 Lang"的 assistant 内容（跳过协议标记后仍含 root =）。 */
-function extractLatestDsl(messages: Message[]): string | null {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (!message || message.role !== "assistant") continue;
-    const raw = typeof message.content === "string" ? message.content : "";
-    const content = parseMessage(raw).content;
-    if (ROOT_LINE.test(content)) return content.trim();
-  }
-  return null;
 }
 
 function formatTime(ts: number): string {

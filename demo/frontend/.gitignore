@@ -7,6 +7,8 @@
 /.next-verify/
 /.next-fix/
 /.next-fix2/
+/.next-stream/
+/.next-toggles/
 /out
 
 # misc

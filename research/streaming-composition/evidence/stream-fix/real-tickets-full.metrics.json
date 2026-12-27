@@ -1,0 +1,99 @@
+{
+  "status": 200,
+  "contentType": "text/event-stream; charset=utf-8",
+  "tFirstByteMs": 1974,
+  "tFirstEventMs": 1975,
+  "rawMessages": [
+    {
+      "id": "generating-raw",
+      "tStartMs": 164795,
+      "tEndMs": 170264,
+      "chunks": 256,
+      "chars": 2979
+    }
+  ],
+  "reasonMessages": [
+    {
+      "id": "generating-reason",
+      "tStartMs": 1975,
+      "tEndMs": 164794,
+      "chunks": 0,
+      "chars": 0
+    }
+  ],
+  "events": {
+    "TEXT_MESSAGE_START": 4,
+    "TEXT_MESSAGE_CHUNK": 8026,
+    "TEXT_MESSAGE_END": 4,
+    "TOOL_CALL_START": 1,
+    "TOOL_CALL_END": 1,
+    "TOOL_CALL_RESULT": 1,
+    "RUN_FINISHED": 1,
+    "RUN_ERROR": 0
+  },
+  "tRootLineMs": 164796,
+  "tRunFinishedMs": 171072,
+  "tRunErrorMs": null,
+  "runErrorMessage": null,
+  "chunkGapMs": {
+    "min": 0,
+    "max": 376,
+    "avg": 21,
+    "n": 255
+  },
+  "progressCurve": [
+    [
+      164795,
+      18
+    ],
+    [
+      166856,
+      1153
+    ],
+    [
+      168909,
+      2225
+    ],
+    [
+      171080,
+      2979
+    ]
+  ],
+  "segments": {
+    "generating-reason": "65356 chars, head: 🧠 模型思考中（思考流仅作过程展示，不参与画布渲染） ⏎ ]]>openui:context ⏎ The user wants a ticket dashboard ",
+    "generating-raw": "2979 chars, head: ]]>openui:content ⏎ root = Stack([filterCard, kpiCard, detailCard], \"column\", \"l\")",
+    "pipeline-summary": "49 chars, head: ✅ 契约管线：剥离 0 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）",
+    "tool:contract-pipeline": "🔧 契约管线报告 · 真实 LLM 生成 | - 越权数据层剥离：0 条 —— 数据层由契约模板注入 | - autoFixed 确定性修复：0 处",
+    "generated-dsl": "3075 chars, head: root = Stack([filterCard, kpiCard, detailCard], \"column\", \"l\") ⏎ $days = \"7\" ⏎ $stat"
+  },
+  "eventLog": [
+    {
+      "t": 1975,
+      "type": "REASON_START",
+      "id": "generating-reason"
+    },
+    {
+      "t": 164794,
+      "type": "REASON_END",
+      "id": "generating-reason"
+    },
+    {
+      "t": 164795,
+      "type": "RAW_START",
+      "id": "generating-raw"
+    },
+    {
+      "t": 164796,
+      "type": "ROOT_LINE_SEEN",
+      "chars": 38
+    },
+    {
+      "t": 170264,
+      "type": "RAW_END",
+      "id": "generating-raw"
+    }
+  ],
+  "tReasoningFirstMs": 1975,
+  "reasoningChars": 65356,
+  "totalMs": 171080
+}

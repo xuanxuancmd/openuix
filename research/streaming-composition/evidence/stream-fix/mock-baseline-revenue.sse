@@ -1,0 +1,104 @@
+data: {"type":"TEXT_MESSAGE_START","messageId":"pipeline-summary","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"pipeline-summary","delta":"✅ 契约管线：剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue） · 校验通过（1 轮）"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"pipeline-summary"}
+
+data: {"type":"TOOL_CALL_START","toolCallId":"contract-pipeline","toolCallName":"contract_pipeline"}
+
+data: {"type":"TOOL_CALL_END","toolCallId":"contract-pipeline"}
+
+data: {"type":"TOOL_CALL_RESULT","toolCallId":"contract-pipeline","content":"🔧 契约管线报告 · MOCK_LLM 确定性生成\n- 越权数据层剥离：3 条（$months、$segment、datarevenue） —— 数据层由契约模板注入\n- autoFixed 确定性修复：1 处（rev_amount -> revenue）\n- 无法识别字段：无\n- validateLang：通过（0 错误，共 1 轮生成）\n- 固化指纹：contractVersion 3 · projectionHash 3586fb5f · refreshInterval 30s · tool list_revenue"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"generated-dsl","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], \"column\", \"l\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"$months = \"12\"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"$segment = \"all\"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datarevenue = Query(\"list_revenue\", {months: $months, segment: $segment}, {\"rows\":[],\"totalRevenue\":0,\"totalOrders\":0,\"arpu\":0}, 30)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"header = InlineHeader(\"企业营收图表\", \"tool list_revenue · 契约字段驱动\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"monthOptions = [SelectItem(\"6\", \"近6个月\"), SelectItem(\"12\", \"近12个月\"), SelectItem(\"24\", \"近24个月\")]\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"segmentOptions = [SelectItem(\"all\", \"全部业务线\"), SelectItem(\"saas\", \"SaaS 订阅\"), SelectItem(\"cloud\", \"云基础设施\"), SelectItem(\"service\", \"专业服务\"), SelectItem(\"hardware\","}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":" \"智能硬件\")]"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"filters = Stack([monthsSelect, segmentSelect, refreshBtn], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"monthsSelect = Select(\"months\", monthOptions, \"时间范围\", null, $months)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"segmentSelect = Select(\"segment\", segmentOptions, \"业务线\", null, $segment)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"refreshBtn = Button(\"立即刷新\", Action([@Run(datarevenue)]), \"secondary\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"kpiRow = Stack([revenueCard, ordersCard, arpuCard, avgCard], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"revenueCard = Card([TextContent(\"营收合计（万元）\", \"small\"), TextContent(\"\" + @Round(@Sum(datarevenue.rows.revenue), 1), \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"ordersCard = Card([TextContent(\"订单总量\", \"small\"), TextContent(\"\" + datarevenue.totalOrders, \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"arpuCard = Card([TextContent(\"客单价 ARPU（元）\", \"small\"), TextContent(\"\" + @Round(datarevenue.arpu, 2), \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"avgCard = Card([TextContent(\"行均营收（万元）\", \"small\"), TextContent(\"\" + @Round(@Avg(datarevenue.rows.revenue), 1), \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"lineCard = Card([CardHeader(\"月度营收趋势\", \"华东大区 · 首个业务线\"), trendChart])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"trendChart = LineChart(trendRows.month, [Series(\"营收（万元）\", trendRows.revenue)], \"natural\", \"月份\", \"营收（万元）\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"trendRows = @Filter(@Filter(datarevenue.rows, \"segment\", \"==\", firstSegment), \"region\", \"==\", \"华东\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"firstSegment = @First(datarevenue.rows.segment)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"barPieRow = Stack([barCard, pieCard], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"barCard = Card([CardHeader(\"业务线对比\", \"最新月份 · 全区域合计\"), bizBar])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"bizBar = BarChart([\"SaaS 订阅\", \"云基础设施\", \"专业服务\", \"智能硬件\"], [Series(\"营收（万元）\", [saasRev, cloudRev, serviceRev, hardwareRev])], \"grouped\", \"业务线\", \"营收（万元）\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"saasRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"saas\").revenue)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"cloudRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"cloud\").revenue)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"serviceRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"service\").revenue)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"hardwareRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"hardware\").revenue)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"latestRows = @Filter(datarevenue.rows, \"month\", \"==\", latestMonth)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"latestMonth = @Last(datarevenue.rows.month)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"pieCard = Card([CardHeader(\"地区占比\", \"最新月份 · 营收占比\"), regionPie])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"regionPie = PieChart(regionSlices, null, \"donut\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"regionSlices = [Slice(\"华东\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华东\").revenue)), Slice(\"华北\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华北\").revenue)), Slic"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"e(\"华南\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华南\").revenue)), Slice(\"西部\", @Sum(@Filter(latestRows, \"region\", \"==\", \"西部\").revenue))]"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"tableCard = Card([CardHeader(\"月度明细\", \"按契约字段投影渲染\"), revenueTable])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"revenueTable = Table([monthCol, segmentCol, regionCol, revenueCol, ordersCol])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"monthCol = Col(\"月份\", datarevenue.rows.month)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"segmentCol = Col(\"业务线\", datarevenue.rows.segment)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"regionCol = Col(\"地区\", datarevenue.rows.region)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"revenueCol = Col(\"营收（万元）\", datarevenue.rows.revenue, \"number\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"ordersCol = Col(\"订单量\", datarevenue.rows.orders, \"number\")"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"generated-dsl"}
+
+data: {"type":"RUN_FINISHED"}
+

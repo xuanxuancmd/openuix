@@ -177,6 +177,7 @@ node demo/e2e.mjs                     # 端到端验证（端口可用 E2E_FRONT
 - **mock 数据改了没变化**：mock 端点按 mtime 缓存重读，保存文件后**下个轮询周期（默认 30s）**大屏即反映；确认改的是 `demo/backend/mock-data/<tool>.json`（静态）或 `.mjs` 导出。
 - **组件库规格**：`src/generated/spec.json` 由 `pnpm --dir demo/frontend gen:spec` 从 `src/library.ts`（react-ui `openuiLibrary`）生成，已入库；升级 react-ui 版本后重跑该命令。
 - **Windows 端口占用**：`demo/backend` 用 `PORT=3998 node demo/backend/server.mjs`（PowerShell：`$env:PORT="3998"; node demo/backend/server.mjs`），前台对应设置 `TICKET_BACKEND=http://localhost:3998`。
-- **真实 LLM 下点完快捷指令长时间没动静**：`/api/chat` 的生成闭环在服务端等模型**完整**输出（OpenAI 兼容接口非流式调用）才开始向前端发首字节，glm-5.3 这类推理模型单轮可达 1~2 分钟、超过 `OPENAI_TIMEOUT_MS`（默认 120s）则以 RUN_ERROR 报超时；等待期间画布头部有「生成中 · 已等待 N 秒」状态条（`DraftCanvas` 的 `GeneratingStatus`，由线程 `isRunning` 驱动），MOCK 模式几乎瞬时、只短暂闪现。前端画布本身是流式渲染：首字节到达后画布随语句逐条生长。
+- **真实 LLM 模式的等待与超时**：`/api/chat` 为**真流式**（`stream:true`）——思考型模型（如 glm-5.3）的思考流（`reasoning_content`）与程序正文（`content`）都边生成边透出（首 SSE 字节 ~2s 到达，思考流以 `🧠 模型思考中` 过程消息展示，正文含 `root =` 后画布逐语句生长），等待期间画布头部有「生成中 · 已等待 N 秒」状态条。注意思考相位可达数分钟且随网关负载波动（实测 163~235s）：`OPENAI_TIMEOUT_MS`（默认 120s）是**每轮调用的总超时**，预算不足会在思考中途 abort（已流出的内容留在界面上，随后 RUN_ERROR）——建议调到 `300000` 及以上。MOCK 模式几乎瞬时、只短暂闪现状态条。
+- **LUI 调试开关（DSL / Prompt）**：ThreadHeader 右上两个 toggle——「DSL」实时显示画布草稿程序（生成期间随流增长）；「Prompt」经 `POST /api/debug/prompt` 预演**下一次调用将发送的完整提示词**（system prompt + 消息数组，纯确定性组合、不调 LLM；含 `]]>openui:` 协议标记的流式过程消息已按真实调用同样剔除，反思重试轮不在此预演范围）。
 - **对话顶部场景 tab 被内容盖住**：ThreadHeader 为 `1fr/auto/1fr` 三列网格，中央聊天标题列（自动命名的长标题，上限 360px）会与 start 槽的场景 tab 行（约 234px）在 420px 对话列内争抢轨道 —— 首页已用 `showChatTitle={false}` 关闭标题列消除覆盖（见 `HomeClient.tsx` 对应注释）。
 - **同目录第二个 dev server 报 "Another next dev server is already running"**：Next 16 的 dev 锁在 distDir 下按项目目录互斥 —— 给第二个实例设 `NEXT_DIST_DIR`（如 `.next-e2e`）即可。

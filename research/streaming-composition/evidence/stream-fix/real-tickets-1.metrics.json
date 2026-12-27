@@ -1,0 +1,36 @@
+{
+  "status": 200,
+  "contentType": "text/event-stream; charset=utf-8",
+  "tFirstByteMs": 120181,
+  "tFirstEventMs": 120182,
+  "rawMessages": [],
+  "events": {
+    "TEXT_MESSAGE_START": 0,
+    "TEXT_MESSAGE_CHUNK": 0,
+    "TEXT_MESSAGE_END": 0,
+    "TOOL_CALL_START": 0,
+    "TOOL_CALL_END": 0,
+    "TOOL_CALL_RESULT": 0,
+    "RUN_FINISHED": 0,
+    "RUN_ERROR": 1
+  },
+  "tRootLineMs": null,
+  "tRunFinishedMs": null,
+  "tRunErrorMs": 120182,
+  "runErrorMessage": "The operation was aborted due to timeout",
+  "chunkGapMs": {
+    "min": null,
+    "max": null,
+    "avg": null,
+    "n": 0
+  },
+  "progressCurve": [
+    [
+      120183,
+      0
+    ]
+  ],
+  "segments": {},
+  "eventLog": [],
+  "totalMs": 120183
+}

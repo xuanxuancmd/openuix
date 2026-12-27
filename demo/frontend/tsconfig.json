@@ -38,7 +38,11 @@
     ".next-e2e/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts",
     ".next-verify/types/**/*.ts",
-    ".next-verify/dev/types/**/*.ts"
+    ".next-verify/dev/types/**/*.ts",
+    ".next-stream/types/**/*.ts",
+    ".next-stream/dev/types/**/*.ts",
+    ".next-toggles/types/**/*.ts",
+    ".next-toggles/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

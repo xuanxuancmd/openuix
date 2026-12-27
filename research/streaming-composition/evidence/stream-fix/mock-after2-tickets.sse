@@ -1,0 +1,60 @@
+data: {"type":"TEXT_MESSAGE_START","messageId":"pipeline-summary","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"pipeline-summary","delta":"✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 1 处（subject -> title） · 校验通过（1 轮）"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"pipeline-summary"}
+
+data: {"type":"TOOL_CALL_START","toolCallId":"contract-pipeline","toolCallName":"contract_pipeline"}
+
+data: {"type":"TOOL_CALL_END","toolCallId":"contract-pipeline"}
+
+data: {"type":"TOOL_CALL_RESULT","toolCallId":"contract-pipeline","content":"🔧 契约管线报告 · MOCK_LLM 确定性生成\n- 越权数据层剥离：2 条（$days、data） —— 数据层由契约模板注入\n- autoFixed 确定性修复：1 处（subject -> title）\n- 无法识别字段：无\n- validateLang：通过（0 错误，共 1 轮生成）\n- 固化指纹：contractVersion 3 · projectionHash 4ec8387b · refreshInterval 30s · tool list_tickets"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"generated-dsl","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"root = Stack([header, filters, kpiRow, tableCard], \"column\", \"l\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"$days = \"7\"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"$status = \"open\"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"data = Query(\"list_tickets\", {days: $days, status: $status}, {\"rows\":[],\"total\":0}, 30)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"header = InlineHeader(\"工单看板\", \"tool list_tickets · 契约字段驱动\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"dayOptions = [SelectItem(\"7\", \"近7天\"), SelectItem(\"30\", \"近30天\")]\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"statusOptions = [SelectItem(\"open\", \"未处理\"), SelectItem(\"closed\", \"已关闭\")]\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"filters = Stack([daysSelect, statusSelect], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"daysSelect = Select(\"days\", dayOptions, \"时间范围\", null, $days)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"statusSelect = Select(\"status\", statusOptions, \"状态\", null, $status)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"kpiRow = Stack([totalCard, openCard, sumCard], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"totalCard = Card([TextContent(\"工单总数\", \"small\"), TextContent(\"\" + data.total, \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"openCard = Card([TextContent(\"未处理数量\", \"small\"), TextContent(\"\" + @Count(@Filter(data.rows, \"status\", \"==\", \"open\")), \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"sumCard = Card([TextContent(\"金额合计\", \"small\"), TextContent(\"\" + @Sum(data.rows.amount), \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"tableCard = Card([CardHeader(\"工单明细\", \"按契约字段投影渲染\"), ticketTable])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"ticketTable = Table([titleCol, dayCol, amountCol, statusCol])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"titleCol = Col(\"主题\", data.rows.title)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"dayCol = Col(\"创建时间\", data.rows.day)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"amountCol = Col(\"金额\", data.rows.amount, \"number\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"statusCol = Col(\"状态\", statusTags)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"statusTags = @Each(data.rows, \"t\", Tag(t.status, null, \"sm\", t.status == \"open\" ? \"success\" : \"danger\"))"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"generated-dsl"}
+
+data: {"type":"RUN_FINISHED"}
+

@@ -1436,3 +1436,655 @@ datainventoryTrendChart = LineChart(datainventory.rows.day, [Series("stock", dat
 > 机制不变性备注：模拟数据自动识别复用同一条 契约扫描（validateContract）→ compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询 管线；新增仅为契约文件 + mock 数据文件 + 通用看板合成器（generateGenericDashboard）。
 
 > 机制不变性备注：营收场景与工单场景共用同一条 compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询管线；新增仅为一份契约 JSON + 场景入口路由。
+
+---
+
+# E2E 验证报告 —— 轮次 6：模拟数据自动识别扩展（契约自动发现 + inventory 示例场景）
+
+- 执行脚本：`node demo/e2e.mjs`（仓库根目录；零第三方依赖）
+- 执行时间：2026/12/27 22:23:19 · Node v22.20.0 · win32
+- 端口（env 覆盖，不传即默认 3000/3999/3998）：前台 3002 / 后台 4003 / 计数代理 4004
+- 验证对象：`demo/backend`（工单 + 营收双端点 + 通用 mock 端点）+ `packages/lang-core` 契约模块 + `demo/frontend`（契约自动发现多场景）
+- 本章覆盖：既有工单/营收场景断言全部保持通过；营收场景断言（生成仅白名单字段/autoFixed 修复、publish 固化、收藏页经适配器真实命中营收端点、两次取数数据变化）
+- 本章新增（G 组）：模拟数据自动识别 —— /api/scenarios 契约自动发现 inventory、场景切换器三场景 SSR、未知场景 400、inventory 通用看板生成（仅白名单字段且 validateLang 过）、固化、适配器命中 /api/v1/mock/list_inventory 真实数据、修改 mock JSON 后下一取数反映变化（热更新）
+- 结果：**149/149 断言通过**
+
+## 执行的命令（本轮实际端口）
+
+```bash
+pnpm --filter @openuidev/lang-core run build        # A/冒烟：构建源码版契约模块
+node demo/backend/server.mjs                       # B/冒烟：外部业务 REST（主链路 TICK_MS=800 加速）
+pnpm --dir demo/frontend dev                       # C/冒烟：前台（主链路 MOCK_LLM=1 PORT=3002 TICKET_BACKEND=http://127.0.0.1:4003）
+curl -X POST http://localhost:3002/api/chat -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"做一个工单看板：…"}]}'
+  # 营收场景：-d '{"scenario":"revenue","messages":[{"role":"user","content":"做一个企业营收 BI 大屏：…"}]}'
+curl -X POST http://localhost:3002/api/publish ...  # D/D2：固化（dsl + contractVersion=3 + 各场景 projectionHash）
+curl http://localhost:3002/api/published          # D/D2：收藏列表（含两场景记录）
+curl http://localhost:3002/api/scenarios         # G：契约自动发现（tickets/revenue/inventory…）
+# E/E2：契约适配器（compileContract + 注入 fetch）经计数代理（127.0.0.1:4004）命中 demo/backend
+curl 'http://127.0.0.1:4003/api/v1/tickets?days=7&status=open'   # 工单后端直查对照
+curl 'http://127.0.0.1:4003/api/v1/revenue?months=12&segment=all'  # 营收后端直查对照
+curl 'http://127.0.0.1:4003/api/v1/mock/list_inventory'  # G：通用 mock 端点（读 mock-data/list_inventory.json）
+```
+
+## 断言结果（149/149）
+
+### A. 构建准备（pnpm --filter @openuidev/lang-core run build）
+- [PASS] 3002/4003/4004 端口空闲（无残留进程） — env 覆盖：E2E_FRONTEND_PORT=3002 E2E_BACKEND_PORT=4003 E2E_PROXY_PORT=4004
+- [PASS] demo/frontend 依赖已安装（node_modules/@openuidev/lang-core link 可用） — D:\MyCode\OpenSource\openuix\demo\frontend\node_modules\@openuidev\lang-core\dist\index.mjs
+- [PASS] pnpm --filter @openuidev/lang-core run build 退出码 0 —   - rolldown-plugin-dts:resolver (27%) | See https://rolldown.rs/options/checks#plugintimings for more details.
+### B. demo/backend（TICK_MS=800 加速演化）
+- [PASS] demo/backend 启动监听 4003
+- [PASS] GET / 服务自描述 200 — {"service":"ticket-system-demo","version":1,"description":"外部业务系统 REST demo（工单 + 企业营收 BI，数据随时演化，用于演示 OpenUI 收藏页动态刷新）","e
+- [PASS] GET /api/v1/tickets: 顶层键严格 {list,meta}
+- [PASS] GET /api/v1/tickets: meta.total === list.length — total=24 len=24
+- [PASS] GET /api/v1/tickets: 工单键严格 {id,subject,created_at,amount,status} 且类型合法
+- [PASS] GET /api/v1/tickets: list 按 created_at 倒序
+- [PASS] GET /api/v1/tickets?days=7&status=open: 顶层键严格 {list,meta}
+- [PASS] GET /api/v1/tickets?days=7&status=open: meta.total === list.length — total=5 len=5
+- [PASS] GET /api/v1/tickets?days=7&status=open: 工单键严格 {id,subject,created_at,amount,status} 且类型合法
+- [PASS] GET /api/v1/tickets?days=7&status=open: list 按 created_at 倒序
+- [PASS] status 过滤真实生效：open 与 closed 不相交且并集 = 全量 — open=9 closed=15 all=24
+- [PASS] open 视图全部 status=open
+- [PASS] days 窗口嵌套：days=1 ⊆ days=7 ⊆ 全量 — d1=1 d7=6 all=24
+- [PASS] 组合过滤 = days ∩ status 交集 — combo=5
+- [PASS] days=0 → 400 invalid_parameter
+- [PASS] status=OPEN（大小写敏感）→ 400 invalid_parameter
+- [PASS] GET /api/v1/revenue: 顶层键严格 {records,meta}
+- [PASS] GET /api/v1/revenue: meta 严格 {total_rows,total_revenue,total_orders,arpu} 且 total_rows === records.length — total_rows=384 len=384
+- [PASS] GET /api/v1/revenue: 记录键严格 {stat_month,biz_line,region_name,rev_amount,ord_cnt} 且类型合法
+- [PASS] 营收无过滤: 网格完备（24 月 × 4 业务线 × 4 地区 = 384 行） — len=384
+- [PASS] GET /api/v1/revenue?months=6&segment=saas: 顶层键严格 {records,meta}
+- [PASS] GET /api/v1/revenue?months=6&segment=saas: meta 严格 {total_rows,total_revenue,total_orders,arpu} 且 total_rows === records.length — total_rows=24 len=24
+- [PASS] GET /api/v1/revenue?months=6&segment=saas: 记录键严格 {stat_month,biz_line,region_name,rev_amount,ord_cnt} 且类型合法
+- [PASS] 营收过滤: months=6&segment=saas → 6 月 × 4 地区 = 24 行且全部 saas — len=24
+- [PASS] 营收 months=0 → 400 invalid_parameter
+- [PASS] 营收 segment=SAAS（大小写敏感）→ 400 invalid_parameter
+- [PASS] 时变性：两次调用 total 增长 — 5 → 9
+- [PASS] 时变性：出现新工单 id（最新在前） — new=TCK-0028
+- [PASS] 时变性：响应内容不同
+- [PASS] 营收时变性：当月 total_revenue 增长（新订单推高） — 1019.61 → 1235.96
+- [PASS] 营收时变性：两次调用响应不同
+### C. demo/frontend 启动（pnpm --dir demo/frontend dev，MOCK_LLM=1，端口 3002）
+- [PASS] 前端 dev 就绪（/api/published 200，冷启动 .data 为空） — http://127.0.0.1:3002
+- [PASS] GET / 200
+- [PASS] 首页 SSR 包含 demo-shell 布局根
+- [PASS] 首页 SSR 含双场景入口（工单看板 / 企业营收 BI）
+- [PASS] POST /api/chat 200（text/event-stream）
+- [PASS] SSE 含 RUN_FINISHED 且无 RUN_ERROR
+- [PASS] autoFixed 修复演示生效（summary：subject -> title） — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 1 处（subject -> title） · 校验通过（1 轮）
+- [PASS] summary 报告越权数据层剥离 2 条 — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 1 处（subject -> title） · 校验通过（1 轮）
+- [PASS] summary 校验通过（1 轮）
+- [PASS] 契约管线报告：autoFixed 确定性修复 1 处
+- [PASS] 契约管线报告：剥离 $days、data 两条越权语句
+- [PASS] 契约管线报告：validateLang 通过（0 错误）
+- [PASS] 契约管线报告：contractVersion 3 + refreshInterval 30s
+- [PASS] 报告 projectionHash 与脚本独立计算一致 — report=4ec8387b script=4ec8387b
+- [PASS] fullDsl 已产出且 root 为首行 — root = Stack([header, filters, kpiRow, tableCard], "column", "l")
+- [PASS] fullDsl 注入契约数据层模板（$声明 + Query + 30s 轮询）
+- [PASS] 错误字段已修复：fullDsl 不含 data.rows.subject（后端字段名）
+- [PASS] fullDsl 含白名单字段引用 data.rows.title
+- [PASS] lang-core validateLang(fullDsl) 通过（仅白名单字段，0 违规）
+### C2. 营收场景生成（POST /api/chat scenario=revenue，同一 compileContract + 官方 generateSystemPrompt 管线）
+- [PASS] POST /api/chat（scenario=revenue）200（text/event-stream）
+- [PASS] 营收 SSE 含 RUN_FINISHED 且无 RUN_ERROR
+- [PASS] 营收 autoFixed 修复演示生效（summary：rev_amount -> revenue） — ✅ 契约管线：剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue） · 校验通过（1 轮）
+- [PASS] 营收 summary 报告越权数据层剥离 3 条 — ✅ 契约管线：剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue） · 校验通过（1 轮）
+- [PASS] 营收 summary 校验通过（1 轮）
+- [PASS] 营收契约管线报告：剥离 $months、$segment、datarevenue 三条越权语句
+- [PASS] 营收契约管线报告：autoFixed 确定性修复 1 处（rev_amount -> revenue）
+- [PASS] 营收契约管线报告：validateLang 通过（0 错误）
+- [PASS] 营收契约管线报告：contractVersion 3 + refreshInterval 30s + tool list_revenue
+- [PASS] 营收报告 projectionHash 与脚本独立计算一致 — report=3586fb5f script=3586fb5f
+- [PASS] 营收 fullDsl 已产出且 root 为首行 — root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], "column", "l")
+- [PASS] 营收 fullDsl 注入契约数据层模板（$声明 + Query + 30s 轮询，变量名唯一化 datarevenue）
+- [PASS] 营收错误字段已修复：fullDsl 不含 datarevenue.rows.rev_amount（后端字段名）
+- [PASS] 营收 fullDsl 含白名单字段引用 datarevenue.rows.revenue / datarevenue.totalOrders / datarevenue.arpu
+- [PASS] 营收 fullDsl 多图表组件齐备：LineChart+Series / BarChart / PieChart+Slice / Table+Col / Select 联动 / Button+@Run
+- [PASS] lang-core validateLang(营收 fullDsl) 通过（仅白名单字段，0 违规）
+### D. 固化闸门（POST /api/publish）与收藏列表
+- [PASS] POST /api/publish（正确指纹）→ 201 — status=201
+- [PASS] 持久化 DSL 文本与提交值逐字一致
+- [PASS] 保存 contractVersion=3 + projectionHash
+- [PASS] 错误 contractVersion → 409（S12 版本闸门） — {"error":"契约版本不一致（工具 list_tickets）：收到 2，当前 3，请重新生成后再固化"}
+- [PASS] 错误 projectionHash → 409（S12 指纹闸门） — {"error":"接口契约已变更（工具 list_tickets，projectionHash deadbeef ≠ 4ec8387b），请重新生成后再固化"}
+- [PASS] 非法字段路径 DSL → 422（S8 复检闸门） — {"error":"固化前复检未通过","errs":["非法字段路径: data.rows.hacker"]}
+- [PASS] GET /api/published 收藏列表可获取且仅含本次固化记录 — items=1
+### D2. 营收固化闸门（按 DSL 工具名路由到 revenue 契约）
+- [PASS] POST /api/publish（营收 DSL + 营收指纹）→ 201 — status=201
+- [PASS] 营收持久化 DSL 文本与提交值逐字一致
+- [PASS] 营收保存 contractVersion=3 + 营收 projectionHash
+- [PASS] 营收 DSL 配工单指纹 → 409（S12 按 DSL 工具名路由到 revenue 契约后指纹不匹配） — {"error":"接口契约已变更（工具 list_revenue，projectionHash 4ec8387b ≠ 3586fb5f），请重新生成后再固化"}
+- [PASS] GET /api/published 收藏列表含两场景记录（工单 + 营收，新纪录在前） — items=2
+### E. 收藏页数据路径（契约适配器 → 计数代理 → demo/backend）
+- [PASS] 适配器返回投影形状 {rows,total} — rows,total
+- [PASS] rows 非空 — rows=47
+- [PASS] rows[].title/day/amount/status（x 侧字段，且 status=open 过滤生效） — {"title":"门禁权限申请","day":"2026-12-27T14:24:14.392Z","amount":2001.26,"status":"open"}
+- [PASS] 投影结果零 y 侧字段（无 subject/created_at）
+- [PASS] total === rows.length（投影一致性） — total=47 rows=47
+- [PASS] 适配器真实命中 demo/backend（代理观测到请求） — /api/v1/tickets?days=7&status=open
+- [PASS] 周期取数：两次取数数据变化（响应不同）
+- [PASS] 周期取数：行数增长（后端时变） — 47 → 50
+- [PASS] 周期取数：最新工单出现（max(day) 更晚）
+- [PASS] 适配器两次取数均命中后端（代理计数 ≥2） — count=2
+- [PASS] GET /published/[id] 200
+- [PASS] 收藏页 SSR 含标题 + 「最后刷新」角标 + 「轮询 30s」 — htmlLen=32551 命中title=true/最后刷新=true/轮询30s=true
+- [PASS] 收藏页 SSR 含 REST 基址徽标（TICKET_BACKEND 注入）
+- [PASS] GET /published/不存在 → 404
+### E2. 营收收藏页数据路径（契约适配器 → 计数代理 → demo/backend /api/v1/revenue）
+- [PASS] 营收适配器返回投影形状 {rows,totalRevenue,totalOrders,arpu} — rows,totalRevenue,totalOrders,arpu
+- [PASS] 营收 rows 非空（12 月 × 4 业务线 × 4 地区 = 192 行） — rows=192
+- [PASS] rows[].month/segment/region/revenue/orders（x 侧字段，网格完备） — {"month":"2026-01","segment":"cloud","region":"华东","revenue":149.23,"orders":8}
+- [PASS] 营收投影结果零 y 侧字段（无 stat_month/biz_line/region_name/rev_amount/ord_cnt）
+- [PASS] 营收投影一致性：totalRevenue === Σrevenue（±0.05） — meta=26691.89 Σ=26691.890000000003
+- [PASS] 营收投影一致性：totalOrders === Σorders — meta=2755 Σ=2755
+- [PASS] 营收 ARPU === totalRevenue×10000/totalOrders（±0.05） — arpu=96885.26
+- [PASS] 营收适配器真实命中 demo/backend（代理观测到请求） — /api/v1/tickets?days=7&status=open | /api/v1/tickets?days=7&status=open | /api/v1/revenue?months=12&segment=all
+- [PASS] 营收适配器过滤真实生效：months=6&segment=saas → 24 行且全部 saas — rows=24
+- [PASS] 营收适配器过滤请求被代理观测（/api/v1/revenue?months=6&segment=saas）
+- [PASS] 营收周期取数：两次取数数据变化（响应不同）
+- [PASS] 营收周期取数：当月营收增长（新订单推高） — 26691.89 → 26889.32
+- [PASS] 营收适配器两次取数均命中后端（代理计数 ≥2） — count=3
+- [PASS] GET /published/[营收 id] 200
+- [PASS] 营收收藏页 SSR 含标题 + 「最后刷新」角标 + 「轮询 30s」 — htmlLen=39645 命中title=true/最后刷新=true/轮询30s=true
+- [PASS] 营收收藏页 SSR 含 REST 基址 + 「工具 list_revenue」路由徽标
+- [PASS] 营收收藏页 SSR 实际渲染多图表组件树（趋势/业务线对比/地区占比卡片标题可见） — 命中 趋势=true/业务线=true/地区=true
+### G. 模拟数据自动识别（/api/scenarios 发现 + inventory 生成/固化/取数/热更新）
+- [PASS] GET /api/scenarios 200 且返回场景数组 — status=200
+- [PASS] /api/scenarios 发现三场景（tickets/revenue/inventory） — tickets,revenue,inventory
+- [PASS] inventory 场景信息一致（tool list_inventory · builtIn · 轮询 30s · 契约 v1 + projectionHash 同源） — {"id":"inventory","title":"库存看板","tool":"list_inventory","description":"契约工具 list_inventory · GET /api/v1/mock/list_inventory · 轮询 30s","builtIn":true,"refreshI
+- [PASS] 首页 SSR 场景切换器含三场景入口（工单看板 / 企业营收 BI / 库存看板）
+- [PASS] POST /api/chat 未知场景 → 400（按发现列表校验） — status=400
+- [PASS] POST /api/chat（scenario=inventory）200（text/event-stream）
+- [PASS] inventory SSE 含 RUN_FINISHED 且无 RUN_ERROR
+- [PASS] inventory summary 报告越权数据层剥离 2 条（$warehouse、datainventory） — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）
+- [PASS] inventory summary 校验通过（1 轮） — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）
+- [PASS] inventory fullDsl 已产出且 root 为首行 — root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], "column", "l")
+- [PASS] inventory fullDsl 注入契约数据层模板（$warehouse + Query + 30s 轮询）
+- [PASS] inventory 仅白名单字段：fullDsl 不含 y 侧字段名（sku_id/item_name/stock_qty/warehouse_loc/updated_at）
+- [PASS] inventory 通用看板组件齐备（Table+Col / LineChart+Series / KPI 卡 / Select+FormControl / Button+@Run / @Sum）
+- [PASS] lang-core validateLang(inventory fullDsl) 通过（仅白名单字段，0 违规）
+- [PASS] POST /api/publish（inventory DSL + inventory 指纹）→ 201 — status=201
+- [PASS] inventory 持久化 DSL 文本与提交值逐字一致
+- [PASS] inventory 适配器返回投影形状 {rows,totalSkus,lowStock} — rows,totalSkus,lowStock
+- [PASS] inventory rows 来自 mock JSON（14 行且 x 侧字段 sku/name/stock/warehouse/day） — rows=14
+- [PASS] inventory 标量与 mock JSON 一致（totalSkus=14 且 lowStock 为整数） — totalSkus=14 lowStock=5
+- [PASS] inventory 适配器真实命中 /api/v1/mock/list_inventory（代理观测） — /api/v1/tickets?days=7&status=open | /api/v1/tickets?days=7&status=open | /api/v1/revenue?months=12&segment=all | /api/v1/revenue?months=6&segment=saas | /api/v1/revenue?months=12&segment=all | /api/v1/mock/list_inventory?warehouse=all
+- [PASS] mock JSON 修改后下一取数反映变化（首行 stock +123 且 lowStock=99，无需重启） — stock=209 lowStock=99
+- [PASS] GET /published/[inventory id] 200
+- [PASS] inventory 收藏页 SSR 含「工具 list_inventory」路由徽标 +「轮询 30s」+ 标题
+- [PASS] inventory 收藏页 SSR 实际渲染通用看板组件树（KPI 卡标题 + 明细卡片标题可见）
+### F. 全新启动冒烟（冷启动 + 健康检查 + 干净关闭）
+- [PASS] 主链路进程已全部退出（3002/4003/4004 释放）
+- [PASS] [README 步骤1] lang-core build 退出码 0
+- [PASS] [README 步骤2] node demo/backend/server.mjs 冷启动监听 4003
+- [PASS] [README 步骤3a] pnpm --dir demo/frontend install 退出码 0 — [WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.onlyBuiltDependencies". See https://pnpm.io/settings for the new home of each setting.
+- [PASS] [README 步骤3b] pnpm --dir demo/frontend dev 冷启动就绪（全量重编译） — http://127.0.0.1:3002
+- [PASS] 冷启动零状态：收藏库为空（无残留状态依赖） — items=0
+- [PASS] 前端健康检查：GET / 200
+- [PASS] 后端健康检查：GET /api/v1/tickets 200 且形状合法
+- [PASS] 后端健康检查：GET /api/v1/revenue 200 且形状合法（双场景端点共存）
+- [PASS] 后端健康检查：GET / 服务自描述 200
+- [PASS] 冒烟后干净关闭（3002/4003 端口释放，无残留进程）
+- [PASS] 无残留状态：.data 不存在（e2e 临时数据已清理）
+- [PASS] 无残留编译缓存：.next-e2e 不存在（默认 .next 未被触碰）
+
+## 关键输出片段
+
+### 工单场景 /api/chat 契约管线报告（节选）
+
+```text
+🔧 契约管线报告 · MOCK_LLM 确定性生成
+- 越权数据层剥离：2 条（$days、data） —— 数据层由契约模板注入
+- autoFixed 确定性修复：1 处（subject -> title）
+- 无法识别字段：无
+- validateLang：通过（0 错误，共 1 轮生成）
+- 固化指纹：contractVersion 3 · projectionHash 4ec8387b · refreshInterval 30s · tool list_tickets
+```
+
+### 营收场景 /api/chat 契约管线报告（节选）
+
+```text
+🔧 契约管线报告 · MOCK_LLM 确定性生成
+- 越权数据层剥离：3 条（$months、$segment、datarevenue） —— 数据层由契约模板注入
+- autoFixed 确定性修复：1 处（rev_amount -> revenue）
+- 无法识别字段：无
+- validateLang：通过（0 错误，共 1 轮生成）
+- 固化指纹：contractVersion 3 · projectionHash 3586fb5f · refreshInterval 30s · tool list_revenue
+```
+
+### 营收 fullDsl（修复后 + 注入数据层，节选）
+
+```text
+root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], "column", "l")
+$months = "12"
+$segment = "all"
+datarevenue = Query("list_revenue", {months: $months, segment: $segment}, {"rows":[],"totalRevenue":0,"totalOrders":0,"arpu":0}, 30)
+header = InlineHeader("企业营收图表", "tool list_revenue · 契约字段驱动")
+monthOptions = [SelectItem("6", "近6个月"), SelectItem("12", "近12个月"), SelectItem("24", "近24个月")]
+segmentOptions = [SelectItem("all", "全部业务线"), SelectItem("saas", "SaaS 订阅"), SelectItem("cloud", "云基础设施"), SelectItem("service", "专业服务"), SelectItem("hardware", "智能硬件")]
+filters = Stack([monthsSelect, segmentSelect, refreshBtn], "row", "m")
+monthsSelect = Select("months", monthOptions, "时间范围", null, $months)
+segmentSelect = Select("segment", segmentOptions, "业务线", null, $segment)
+refreshBtn = Button("立即刷新", Action([@Run(datarevenue)]), "secondary")
+kpiRow = Stack([revenueCard, ordersCard, arpuCard, avgCard], "row", "m")
+revenueCard = Card([TextContent("营收合计（万元）", "small"), TextContent("" + @Round(@Sum(datarevenue.rows.revenue), 1), "large-heavy")])
+ordersCard = Card([TextContent("订单总量", "small"), TextContent("" + datarevenue.totalOrders, "large-heavy")])
+arpuCard = Card([TextContent("客单价 ARPU（元）", "small"), TextContent("" + @Round(datarevenue.arpu, 2), "large-heavy")])
+avgCard = Card([TextContent("行均营收（万元）", "small"), TextContent("" + @Round(@Avg(datarevenue.rows.revenue), 1), "large-heavy")])
+lineCard = Card([CardHeader("月度营收趋势", "华东大区 · 首个业务线"), trendChart])
+trendChart = LineChart(trendRows.month, [Series("营收（万元）", trendRows.revenue)], "natural", "月份", "营收（万元）")
+```
+
+### 固化记录（两场景）
+
+```json
+# 工单: {"id":"b3dfcca0-fe07-4d17-9fe3-3837f6215817","title":"e2e 验证看板","dsl":"root = Stack([header, filters, kpiRow, tableCard], \"column\", \"l\")\n$days = \"7\"\n$status = \"open\"\ndata = Query(\"list_tickets\", {days: $days, status: $status}, {\"rows\":[],\"total\":0}, 30)\nheader = InlineHeader(\"工单看板\", \"tool list_tickets · 契约字段驱动\")\ndayOptions = [SelectItem(\"7\", \"近7天\"), SelectItem(\"30\", \"近30天\")]\nstatusOptions = [SelectItem(\"open\", \"未处理\"), SelectItem(\"closed\", \"已关闭\")]\nfilters = Stack([daysSelect, statusSelect], \"row\", \"m\")\ndaysSelect = Select(\"days\", dayOptions, \"时间范围\", null, $days)\nstatusSelect = Select(\"status\", statusOptions, \"状态\", null, $status)\nkpiRow = Stack([totalCard, openCard, sumCard], \"row\", \"m\")\ntotalCard = Card([TextContent(\"工单总数\", \"small\"), TextContent(\"\" + data.total, \"large-heavy\")])\nopenCard = Card([TextContent(\"未处理数量\", \"small\"), TextContent(\"\" + @Count(@Filter(data.rows, \"status\", \"==\", \"open\")), \"large-heavy\")])\nsumCard = Card([TextContent(\"金额合计\", \"small\"), TextContent(\"\" + @Sum(data.rows.amount), \"large-heavy\")])\ntableCard = Card([CardHeader(\"工单明细\", \"按契约字段投影渲染\"), ticketTable])\nticketTable = Table([titleCol, dayCol, amountCol, statusCol])\ntitleCol = Col(\"主题\", data.rows.title)\ndayCol = Col(\"创建时间\", data.rows.day)\namountCol = Col(\"金额\", data.rows.amount, \"number\")\nstatusCol = Col(\"状态\", statusTags)\nstatusTags = @Each(data.rows, \"t\", Tag(t.status, null, \"sm\", t.status == \"open\" ? \"success\" : \"danger\"))","contractVersion":3,"projectionHash":"4ec8387b","publishedAt":1798381453843}
+# 营收: {"id":"67165197-e10e-404f-9312-5fba0bd24e64","title":"e2e 营收 BI 看板","dsl":"root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], \"column\", \"l\")\n$months = \"12\"\n$segment = \"all\"\ndatarevenue = Query(\"list_revenue\", {months: $months, segment: $segment}, {\"rows\":[],\"totalRevenue\":0,\"totalOrders\":0,\"arpu\":0}, 30)\nheader = InlineHeader(\"企业营收图表\", \"tool list_revenue · 契约字段驱动\")\nmonthOptions = [SelectItem(\"6\", \"近6个月\"), SelectItem(\"12\", \"近12个月\"), SelectItem(\"24\", \"近24个月\")]\nsegmentOptions = [SelectItem(\"all\", \"全部业务线\"), SelectItem(\"saas\", \"SaaS 订阅\"), SelectItem(\"cloud\", \"云基础设施\"), SelectItem(\"service\", \"专业服务\"), SelectItem(\"hardware\", \"智能硬件\")]\nfilters = Stack([monthsSelect, segmentSelect, refreshBtn], \"row\", \"m\")\nmonthsSelect = Select(\"months\", monthOptions, \"时间范围\", null, $months)\nsegmentSelect = Select(\"segment\", segmentOptions, \"业务线\", null, $segment)\nrefreshBtn = Button(\"立即刷新\", Action([@Run(datarevenue)]), \"secondary\")\nkpiRow = Stack([revenueCard, ordersCard, arpuCard, avgCard], \"row\", \"m\")\nrevenueCard = Card([TextContent(\"营收合计（万元）\", \"small\"), TextContent(\"\" + @Round(@Sum(datarevenue.rows.revenue), 1), \"large-heavy\")])\nordersCard = Card([TextContent(\"订单总量\", \"small\"), TextContent(\"\" + datarevenue.totalOrders, \"large-heavy\")])\narpuCard = Card([TextContent(\"客单价 ARPU（元）\", \"small\"), TextContent(\"\" + @Round(datarevenue.arpu, 2), \"large-heavy\")])\navgCard = Card([TextContent(\"行均营收（万元）\", \"small\"), TextContent(\"\" + @Round(@Avg(datarevenue.rows.revenue), 1), \"large-heavy\")])\nlineCard = Card([CardHeader(\"月度营收趋势\", \"华东大区 · 首个业务线\"), trendChart])\ntrendChart = LineChart(trendRows.month, [Series(\"营收（万元）\", trendRows.revenue)], \"natural\", \"月份\", \"营收（万元）\")\ntrendRows = @Filter(@Filter(datarevenue.rows, \"segment\", \"==\", firstSegment), \"region\", \"==\", \"华东\")\nfirstSegment = @First(datarevenue.rows.segment)\nbarPieRow = Stack([barCard, pieCard], \"row\", \"m\")\nbarCard = Card([CardHeader(\"业务线对比\", \"最新月份 · 全区域合计\"), bizBar])\nbizBar = BarChart([\"SaaS 订阅\", \"云基础设施\", \"专业服务\", \"智能硬件\"], [Series(\"营收（万元）\", [saasRev, cloudRev, serviceRev, hardwareRev])], \"grouped\", \"业务线\", \"营收（万元）\")\nsaasRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"saas\").revenue)\ncloudRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"cloud\").revenue)\nserviceRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"service\").revenue)\nhardwareRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"hardware\").revenue)\nlatestRows = @Filter(datarevenue.rows, \"month\", \"==\", latestMonth)\nlatestMonth = @Last(datarevenue.rows.month)\npieCard = Card([CardHeader(\"地区占比\", \"最新月份 · 营收占比\"), regionPie])\nregionPie = PieChart(regionSlices, null, \"donut\")\nregionSlices = [Slice(\"华东\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华东\").revenue)), Slice(\"华北\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华北\").revenue)), Slice(\"华南\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华南\").revenue)), Slice(\"西部\", @Sum(@Filter(latestRows, \"region\", \"==\", \"西部\").revenue))]\ntableCard = Card([CardHeader(\"月度明细\", \"按契约字段投影渲染\"), revenueTable])\nrevenueTable = Table([monthCol, segmentCol, regionCol, revenueCol, ordersCol])\nmonthCol = Col(\"月份\", datarevenue.rows.month)\nsegmentCol = Col(\"业务线\", datarevenue.rows.segment)\nregionCol = Col(\"地区\", datarevenue.rows.region)\nrevenueCol = Col(\"营收（万元）\", datarevenue.rows.revenue, \"number\")\nordersCol = Col(\"订单量\", datarevenue.rows.orders, \"number\")","contractVersion":3,"projectionHash":"3586fb5f","publishedAt":1798381454456}
+```
+
+### 模拟数据自动识别（G 组）发现结果与 inventory 生成
+
+```text
+# /api/scenarios 发现: tickets(list_tickets,内置) | revenue(list_revenue,内置) | inventory(list_inventory,内置)
+# inventory 契约管线报告:
+🔧 契约管线报告 · MOCK_LLM 确定性生成
+- 越权数据层剥离：2 条（$warehouse、datainventory） —— 数据层由契约模板注入
+- autoFixed 确定性修复：0 处
+- 无法识别字段：无
+- validateLang：通过（0 错误，共 1 轮生成）
+- 固化指纹：contractVersion 1 · projectionHash 082c4a83 · refreshInterval 30s · tool list_inventory
+# inventory fullDsl（通用看板合成，节选前 14 行）:
+root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], "column", "l")
+$warehouse = "all"
+datainventory = Query("list_inventory", {warehouse: $warehouse}, {"rows":[],"totalSkus":0,"lowStock":0}, 30)
+datainventoryHeader = InlineHeader("库存看板", "tool list_inventory · 契约字段驱动")
+datainventoryWarehouseOptions = [SelectItem("all", "全部仓库"), SelectItem("SH01", "上海一号仓"), SelectItem("SH02", "上海二号仓"), SelectItem("BJ01", "北京一号仓"), SelectItem("CD01", "成都一号仓")]
+datainventoryWarehouseSelect = Select("warehouse", datainventoryWarehouseOptions, "warehouse", null, $warehouse)
+datainventoryRefreshBtn = Button("立即刷新", Action([@Run(datainventory)]), "secondary")
+datainventoryWarehouseControl = FormControl("warehouse", datainventoryWarehouseSelect)
+datainventoryFilters = Stack([datainventoryWarehouse, datainventoryRefreshBtn], "row", "m")
+datainventoryTotalSkusCard = Card([CardHeader("totalSkus"), TextContent("" + datainventory.totalSkus, "large-heavy")])
+datainventoryLowStockCard = Card([CardHeader("lowStock"), TextContent("" + datainventory.lowStock, "large-heavy")])
+datainventoryStockSumCard = Card([CardHeader("stock 合计"), TextContent("" + @Sum(datainventory.rows.stock), "large-heavy")])
+datainventoryKpiRow = Stack([datainventoryTotalSkusCard, datainventoryLowStockCard, datainventoryStockSumCard], "row", "m")
+datainventoryTrendChart = LineChart(datainventory.rows.day, [Series("stock", datainventory.rows.stock)], "natural", "day")
+```
+
+### 固化记录（inventory，G 组）
+
+```json
+# 库存: {"id":"613d9486-d2aa-424a-9a9c-442db1b20309","title":"e2e 库存看板","dsl":"root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], \"column\", \"l\")\n$warehouse = \"all\"\ndatainventory = Query(\"list_inventory\", {warehouse: $warehouse}, {\"rows\":[],\"totalSkus\":0,\"lowStock\":0}, 30)\ndatainventoryHeader = InlineHeader(\"库存看板\", \"tool list_inventory · 契约字段驱动\")\ndatainventoryWarehouseOptions = [SelectItem(\"all\", \"全部仓库\"), SelectItem(\"SH01\", \"上海一号仓\"), SelectItem(\"SH02\", \"上海二号仓\"), SelectItem(\"BJ01\", \"北京一号仓\"), SelectItem(\"CD01\", \"成都一号仓\")]\ndatainventoryWarehouseSelect = Select(\"warehouse\", datainventoryWarehouseOptions, \"warehouse\", null, $warehouse)\ndatainventoryRefreshBtn = Button(\"立即刷新\", Action([@Run(datainventory)]), \"secondary\")\ndatainventoryWarehouseControl = FormControl(\"warehouse\", datainventoryWarehouseSelect)\ndatainventoryFilters = Stack([datainventoryWarehouse, datainventoryRefreshBtn], \"row\", \"m\")\ndatainventoryTotalSkusCard = Card([CardHeader(\"totalSkus\"), TextContent(\"\" + datainventory.totalSkus, \"large-heavy\")])\ndatainventoryLowStockCard = Card([CardHeader(\"lowStock\"), TextContent(\"\" + datainventory.lowStock, \"large-heavy\")])\ndatainventoryStockSumCard = Card([CardHeader(\"stock 合计\"), TextContent(\"\" + @Sum(datainventory.rows.stock), \"large-heavy\")])\ndatainventoryKpiRow = Stack([datainventoryTotalSkusCard, datainventoryLowStockCard, datainventoryStockSumCard], \"row\", \"m\")\ndatainventoryTrendChart = LineChart(datainventory.rows.day, [Series(\"stock\", datainventory.rows.stock)], \"natural\", \"day\")\ndatainventoryTrendCard = Card([CardHeader(\"趋势\", \"按 day\"), datainventoryTrendChart])\ndatainventoryTable = Table([datainventorySkuCol, datainventoryNameCol, datainventoryStockCol, datainventoryWarehouseCol, datainventoryDayCol])\ndatainventoryTableCard = Card([CardHeader(\"库存看板 明细\", \"按契约字段投影渲染\"), datainventoryTable])\ndatainventorySkuCol = Col(\"sku\", datainventory.rows.sku)\ndatainventoryNameCol = Col(\"name\", datainventory.rows.name)\ndatainventoryStockCol = Col(\"stock\", datainventory.rows.stock, \"number\")\ndatainventoryWarehouseCol = Col(\"warehouse\", datainventory.rows.warehouse)\ndatainventoryDayCol = Col(\"day\", datainventory.rows.day)","contractVersion":1,"projectionHash":"082c4a83","publishedAt":1798381480934}
+```
+
+### 适配器两次取数（经计数代理，投影后 x 侧形状）
+
+```text
+# 工单第一次: {"rows":[{"title":"门禁权限申请","day":"2026-12-27T14:24:14.392Z","amount":2001.26,"status":"open"},{"title":"内部 Wiki 无法登录","day":"2026-12-27T14:24:13.584Z","amount":4148.48,"status":"open"},{"title":"报销单审批流程卡住","day":"2026-12-27T14:24:12.773Z","amount":659.19,"status":"open"},{"title":"邮箱收不到外部邮件","day":"
+# 工单 3.5s 后: {"rows":[{"title":"会议室预订系统报错","day":"2026-12-27T14:24:17.666Z","amount":1243.21,"status":"open"},{"title":"视频会议杂音","day":"2026-12-27T14:24:16.851Z","amount":413.19,"status":"open"},{"title":"邮箱收不到外部邮件","day":"2026-12-27T14:24:16.013Z","amount":2014.68,"status":"open"},{"title":"工牌补办","day":"2026-12-
+# 营收第一次: {"rows":[{"month":"2026-01","segment":"cloud","region":"华东","revenue":149.23,"orders":8},{"month":"2026-01","segment":"cloud","region":"华北","revenue":238.38,"orders":12},{"month":"2026-01","segment":"cloud","region":"华南","revenue":330.53,"orders":16},{"month":"2026-01","segment":"cloud","region":"西部
+# 营收 3.5s 后: {"rows":[{"month":"2026-01","segment":"cloud","region":"华东","revenue":149.23,"orders":8},{"month":"2026-01","segment":"cloud","region":"华北","revenue":238.38,"orders":12},{"month":"2026-01","segment":"cloud","region":"华南","revenue":330.53,"orders":16},{"month":"2026-01","segment":"cloud","region":"西部
+# 库存第一次（mock JSON 静态数据）: {"rows":[{"sku":"SKU-1001","name":"27寸4K显示器","stock":86,"warehouse":"SH01","day":"2026-12-26T09:40:00Z"},{"sku":"SKU-1002","name":"机械键盘（红轴）","stock":12,"warehouse":"SH01","day":"2026-12-26T09:45:00Z"},{"sku":"SKU-1003","name":"无线会议麦克风","stock":45,"warehouse":"SH02","day":"2026-12-26T10:05:00Z"},{"sk
+# 库存 mock 热更新后: mock 文件热更新：首行 stock 86 → 209；lowStock → 99
+# 代理观测请求: /api/v1/tickets?days=7&status=open , /api/v1/tickets?days=7&status=open
+# 工单后端时变: total 5 → 9；新工单 TCK-0028（subject=键盘进水失灵）
+# 营收后端时变: 当月 total_revenue 1019.61 → 1235.96；arpu 91036.61 → 98876.8
+```
+
+### 指纹一致性（三契约各自计算）
+
+- 工单：脚本独立计算 projectionHash = `4ec8387b`；/api/chat 报告 = `4ec8387b`；/api/publish 持久化 = `4ec8387b`
+- 营收：脚本独立计算 projectionHash = `3586fb5f`；/api/chat 报告 = `3586fb5f`；/api/publish 持久化 = `3586fb5f`
+- 库存：脚本独立计算 projectionHash = `082c4a83`；/api/scenarios = `082c4a83`；/api/publish 持久化 = `082c4a83`
+
+## 营收场景人工验证清单（新增，按顺序操作）
+
+| # | 验收点 | 操作步骤 | 预期现象 |
+| --- | --- | --- | --- |
+| 1 | 场景入口 | 打开前台首页，看对话区顶部 | ThreadHeader 左侧有两个场景按钮「工单看板 / 企业营收 BI」，当前选中项高亮；starters 快捷指令随场景切换 |
+| 2 | 营收生成 | 切到「企业营收 BI」，点快捷指令「企业营收 BI」 | 时间线显示「剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue）」；对话内渲染多图表看板（趋势线/业务线柱状/地区饼图/KPI/明细表，方案 A 为 defaults 静态值） |
+| 3 | 草稿画布（方案 B） | 看右侧画布 | 画布以营收契约 fixture 静态渲染同一份 DSL（画布头显示 契约 v3 · 营收 projectionHash · list_revenue） |
+| 4 | 收藏固化 | 点「★ 收藏固化」 | 收藏列表出现营收条目；与工单条目并存（按 DSL 工具名各自过闸门） |
+| 5 | 营收大屏 | 打开营收收藏条目 /published/[id] | 徽标「● 最后刷新 hh:mm:ss」「轮询 30s」「REST 基址」「工具 list_revenue」「契约 v3 · 营收 hash」；表格为真实后端数据（月份/业务线/地区/营收/订单量五列） |
+| 6 | 30s 周期刷新 | 停留约 35~65 秒 | 「最后刷新」角标每 30 秒更新；当月行营收/订单量随后端每 5 秒新订单增长，地区占比饼图微移，ARPU 随重算变化 |
+| 7 | 筛选联动 | 在大屏切换「时间范围/业务线」下拉 | Query 参数随 $months/$segment 变化重查（行数变为 N 月 × 4 地区）；点「立即刷新」按钮立即重取（@Run 强制 invalidate） |
+
+## 模拟数据自动识别人工验证清单（G 组新增：人工补充场景 → 免改码免重启生效）
+
+| # | 验收点 | 操作步骤 | 预期现象 |
+| --- | --- | --- | --- |
+| 1 | 内置范本 | 打开前台首页 | 场景切换器含「工单看板 / 企业营收 BI / 库存看板」三个按钮；切到「库存看板」出现「生成库存看板」提问模板（通用场景自动生成） |
+| 2 | 库存生成 | 切到「库存看板」，点快捷指令「库存看板」 | 时间线显示「剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）」；对话内渲染通用看板（仓库筛选下拉 + KPI 卡 + 趋势图 + 明细表 + 立即刷新按钮） |
+| 3 | 固化与大屏 | 点「★ 收藏固化」→ 打开 /published/[id] | 徽标「工具 list_inventory」「轮询 30s」；表格为 mock-data/list_inventory.json 真实数据（sku/name/stock/warehouse/day 五列，14 行） |
+| 4 | mock 数据热更新 | 编辑 demo/backend/mock-data/list_inventory.json（如改某行 stock_qty），保存后等待 ≤30s | 下个轮询周期大屏即反映新值（mtime 缓存重读，无需重启任何进程） |
+| 5 | 人工补充新场景 | 复制 inventory 两文件改名（如 contracts/assets.contract.json + mock-data/list_assets.json，改 tool/字段），**刷新浏览器** | 场景切换器自动出现新场景按钮 + 提问模板；生成→固化→大屏轮询全链路可用（不改代码、不重启） |
+
+> 机制不变性备注：模拟数据自动识别复用同一条 契约扫描（validateContract）→ compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询 管线；新增仅为契约文件 + mock 数据文件 + 通用看板合成器（generateGenericDashboard）。
+
+> 机制不变性备注：营收场景与工单场景共用同一条 compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询管线；新增仅为一份契约 JSON + 场景入口路由。
+
+---
+
+# E2E 验证报告 —— 轮次 7：模拟数据自动识别扩展（契约自动发现 + inventory 示例场景）
+
+- 执行脚本：`node demo/e2e.mjs`（仓库根目录；零第三方依赖）
+- 执行时间：2026/12/27 23:02:10 · Node v22.20.0 · win32
+- 端口（env 覆盖，不传即默认 3000/3999/3998）：前台 3002 / 后台 4003 / 计数代理 4004
+- 验证对象：`demo/backend`（工单 + 营收双端点 + 通用 mock 端点）+ `packages/lang-core` 契约模块 + `demo/frontend`（契约自动发现多场景）
+- 本章覆盖：既有工单/营收场景断言全部保持通过；营收场景断言（生成仅白名单字段/autoFixed 修复、publish 固化、收藏页经适配器真实命中营收端点、两次取数数据变化）
+- 本章新增（G 组）：模拟数据自动识别 —— /api/scenarios 契约自动发现 inventory、场景切换器三场景 SSR、未知场景 400、inventory 通用看板生成（仅白名单字段且 validateLang 过）、固化、适配器命中 /api/v1/mock/list_inventory 真实数据、修改 mock JSON 后下一取数反映变化（热更新）
+- 结果：**149/149 断言通过**
+
+## 执行的命令（本轮实际端口）
+
+```bash
+pnpm --filter @openuidev/lang-core run build        # A/冒烟：构建源码版契约模块
+node demo/backend/server.mjs                       # B/冒烟：外部业务 REST（主链路 TICK_MS=800 加速）
+pnpm --dir demo/frontend dev                       # C/冒烟：前台（主链路 MOCK_LLM=1 PORT=3002 TICKET_BACKEND=http://127.0.0.1:4003）
+curl -X POST http://localhost:3002/api/chat -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"做一个工单看板：…"}]}'
+  # 营收场景：-d '{"scenario":"revenue","messages":[{"role":"user","content":"做一个企业营收 BI 大屏：…"}]}'
+curl -X POST http://localhost:3002/api/publish ...  # D/D2：固化（dsl + contractVersion=3 + 各场景 projectionHash）
+curl http://localhost:3002/api/published          # D/D2：收藏列表（含两场景记录）
+curl http://localhost:3002/api/scenarios         # G：契约自动发现（tickets/revenue/inventory…）
+# E/E2：契约适配器（compileContract + 注入 fetch）经计数代理（127.0.0.1:4004）命中 demo/backend
+curl 'http://127.0.0.1:4003/api/v1/tickets?days=7&status=open'   # 工单后端直查对照
+curl 'http://127.0.0.1:4003/api/v1/revenue?months=12&segment=all'  # 营收后端直查对照
+curl 'http://127.0.0.1:4003/api/v1/mock/list_inventory'  # G：通用 mock 端点（读 mock-data/list_inventory.json）
+```
+
+## 断言结果（149/149）
+
+### A. 构建准备（pnpm --filter @openuidev/lang-core run build）
+- [PASS] 3002/4003/4004 端口空闲（无残留进程） — env 覆盖：E2E_FRONTEND_PORT=3002 E2E_BACKEND_PORT=4003 E2E_PROXY_PORT=4004
+- [PASS] demo/frontend 依赖已安装（node_modules/@openuidev/lang-core link 可用） — D:\MyCode\OpenSource\openuix\demo\frontend\node_modules\@openuidev\lang-core\dist\index.mjs
+- [PASS] pnpm --filter @openuidev/lang-core run build 退出码 0 — ℹ [ESM] 21 files, total: 1.06 MB | ✔ Build complete in 3013ms
+### B. demo/backend（TICK_MS=800 加速演化）
+- [PASS] demo/backend 启动监听 4003
+- [PASS] GET / 服务自描述 200 — {"service":"ticket-system-demo","version":1,"description":"外部业务系统 REST demo（工单 + 企业营收 BI，数据随时演化，用于演示 OpenUI 收藏页动态刷新）","e
+- [PASS] GET /api/v1/tickets: 顶层键严格 {list,meta}
+- [PASS] GET /api/v1/tickets: meta.total === list.length — total=24 len=24
+- [PASS] GET /api/v1/tickets: 工单键严格 {id,subject,created_at,amount,status} 且类型合法
+- [PASS] GET /api/v1/tickets: list 按 created_at 倒序
+- [PASS] GET /api/v1/tickets?days=7&status=open: 顶层键严格 {list,meta}
+- [PASS] GET /api/v1/tickets?days=7&status=open: meta.total === list.length — total=5 len=5
+- [PASS] GET /api/v1/tickets?days=7&status=open: 工单键严格 {id,subject,created_at,amount,status} 且类型合法
+- [PASS] GET /api/v1/tickets?days=7&status=open: list 按 created_at 倒序
+- [PASS] status 过滤真实生效：open 与 closed 不相交且并集 = 全量 — open=14 closed=10 all=24
+- [PASS] open 视图全部 status=open
+- [PASS] days 窗口嵌套：days=1 ⊆ days=7 ⊆ 全量 — d1=1 d7=5 all=24
+- [PASS] 组合过滤 = days ∩ status 交集 — combo=5
+- [PASS] days=0 → 400 invalid_parameter
+- [PASS] status=OPEN（大小写敏感）→ 400 invalid_parameter
+- [PASS] GET /api/v1/revenue: 顶层键严格 {records,meta}
+- [PASS] GET /api/v1/revenue: meta 严格 {total_rows,total_revenue,total_orders,arpu} 且 total_rows === records.length — total_rows=384 len=384
+- [PASS] GET /api/v1/revenue: 记录键严格 {stat_month,biz_line,region_name,rev_amount,ord_cnt} 且类型合法
+- [PASS] 营收无过滤: 网格完备（24 月 × 4 业务线 × 4 地区 = 384 行） — len=384
+- [PASS] GET /api/v1/revenue?months=6&segment=saas: 顶层键严格 {records,meta}
+- [PASS] GET /api/v1/revenue?months=6&segment=saas: meta 严格 {total_rows,total_revenue,total_orders,arpu} 且 total_rows === records.length — total_rows=24 len=24
+- [PASS] GET /api/v1/revenue?months=6&segment=saas: 记录键严格 {stat_month,biz_line,region_name,rev_amount,ord_cnt} 且类型合法
+- [PASS] 营收过滤: months=6&segment=saas → 6 月 × 4 地区 = 24 行且全部 saas — len=24
+- [PASS] 营收 months=0 → 400 invalid_parameter
+- [PASS] 营收 segment=SAAS（大小写敏感）→ 400 invalid_parameter
+- [PASS] 时变性：两次调用 total 增长 — 5 → 9
+- [PASS] 时变性：出现新工单 id（最新在前） — new=TCK-0028
+- [PASS] 时变性：响应内容不同
+- [PASS] 营收时变性：当月 total_revenue 增长（新订单推高） — 1012.93 → 1076.33
+- [PASS] 营收时变性：两次调用响应不同
+### C. demo/frontend 启动（pnpm --dir demo/frontend dev，MOCK_LLM=1，端口 3002）
+- [PASS] 前端 dev 就绪（/api/published 200，冷启动 .data 为空） — http://127.0.0.1:3002
+- [PASS] GET / 200
+- [PASS] 首页 SSR 包含 demo-shell 布局根
+- [PASS] 首页 SSR 含双场景入口（工单看板 / 企业营收 BI）
+- [PASS] POST /api/chat 200（text/event-stream）
+- [PASS] SSE 含 RUN_FINISHED 且无 RUN_ERROR
+- [PASS] autoFixed 修复演示生效（summary：subject -> title） — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 1 处（subject -> title） · 校验通过（1 轮）
+- [PASS] summary 报告越权数据层剥离 2 条 — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 1 处（subject -> title） · 校验通过（1 轮）
+- [PASS] summary 校验通过（1 轮）
+- [PASS] 契约管线报告：autoFixed 确定性修复 1 处
+- [PASS] 契约管线报告：剥离 $days、data 两条越权语句
+- [PASS] 契约管线报告：validateLang 通过（0 错误）
+- [PASS] 契约管线报告：contractVersion 3 + refreshInterval 30s
+- [PASS] 报告 projectionHash 与脚本独立计算一致 — report=4ec8387b script=4ec8387b
+- [PASS] fullDsl 已产出且 root 为首行 — root = Stack([header, filters, kpiRow, tableCard], "column", "l")
+- [PASS] fullDsl 注入契约数据层模板（$声明 + Query + 30s 轮询）
+- [PASS] 错误字段已修复：fullDsl 不含 data.rows.subject（后端字段名）
+- [PASS] fullDsl 含白名单字段引用 data.rows.title
+- [PASS] lang-core validateLang(fullDsl) 通过（仅白名单字段，0 违规）
+### C2. 营收场景生成（POST /api/chat scenario=revenue，同一 compileContract + 官方 generateSystemPrompt 管线）
+- [PASS] POST /api/chat（scenario=revenue）200（text/event-stream）
+- [PASS] 营收 SSE 含 RUN_FINISHED 且无 RUN_ERROR
+- [PASS] 营收 autoFixed 修复演示生效（summary：rev_amount -> revenue） — ✅ 契约管线：剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue） · 校验通过（1 轮）
+- [PASS] 营收 summary 报告越权数据层剥离 3 条 — ✅ 契约管线：剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue） · 校验通过（1 轮）
+- [PASS] 营收 summary 校验通过（1 轮）
+- [PASS] 营收契约管线报告：剥离 $months、$segment、datarevenue 三条越权语句
+- [PASS] 营收契约管线报告：autoFixed 确定性修复 1 处（rev_amount -> revenue）
+- [PASS] 营收契约管线报告：validateLang 通过（0 错误）
+- [PASS] 营收契约管线报告：contractVersion 3 + refreshInterval 30s + tool list_revenue
+- [PASS] 营收报告 projectionHash 与脚本独立计算一致 — report=3586fb5f script=3586fb5f
+- [PASS] 营收 fullDsl 已产出且 root 为首行 — root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], "column", "l")
+- [PASS] 营收 fullDsl 注入契约数据层模板（$声明 + Query + 30s 轮询，变量名唯一化 datarevenue）
+- [PASS] 营收错误字段已修复：fullDsl 不含 datarevenue.rows.rev_amount（后端字段名）
+- [PASS] 营收 fullDsl 含白名单字段引用 datarevenue.rows.revenue / datarevenue.totalOrders / datarevenue.arpu
+- [PASS] 营收 fullDsl 多图表组件齐备：LineChart+Series / BarChart / PieChart+Slice / Table+Col / Select 联动 / Button+@Run
+- [PASS] lang-core validateLang(营收 fullDsl) 通过（仅白名单字段，0 违规）
+### D. 固化闸门（POST /api/publish）与收藏列表
+- [PASS] POST /api/publish（正确指纹）→ 201 — status=201
+- [PASS] 持久化 DSL 文本与提交值逐字一致
+- [PASS] 保存 contractVersion=3 + projectionHash
+- [PASS] 错误 contractVersion → 409（S12 版本闸门） — {"error":"契约版本不一致（工具 list_tickets）：收到 2，当前 3，请重新生成后再固化"}
+- [PASS] 错误 projectionHash → 409（S12 指纹闸门） — {"error":"接口契约已变更（工具 list_tickets，projectionHash deadbeef ≠ 4ec8387b），请重新生成后再固化"}
+- [PASS] 非法字段路径 DSL → 422（S8 复检闸门） — {"error":"固化前复检未通过","errs":["非法字段路径: data.rows.hacker"]}
+- [PASS] GET /api/published 收藏列表可获取且仅含本次固化记录 — items=1
+### D2. 营收固化闸门（按 DSL 工具名路由到 revenue 契约）
+- [PASS] POST /api/publish（营收 DSL + 营收指纹）→ 201 — status=201
+- [PASS] 营收持久化 DSL 文本与提交值逐字一致
+- [PASS] 营收保存 contractVersion=3 + 营收 projectionHash
+- [PASS] 营收 DSL 配工单指纹 → 409（S12 按 DSL 工具名路由到 revenue 契约后指纹不匹配） — {"error":"接口契约已变更（工具 list_revenue，projectionHash 4ec8387b ≠ 3586fb5f），请重新生成后再固化"}
+- [PASS] GET /api/published 收藏列表含两场景记录（工单 + 营收，新纪录在前） — items=2
+### E. 收藏页数据路径（契约适配器 → 计数代理 → demo/backend）
+- [PASS] 适配器返回投影形状 {rows,total} — rows,total
+- [PASS] rows 非空 — rows=33
+- [PASS] rows[].title/day/amount/status（x 侧字段，且 status=open 过滤生效） — {"title":"考勤系统补签","day":"2026-12-27T15:02:38.505Z","amount":3601.51,"status":"open"}
+- [PASS] 投影结果零 y 侧字段（无 subject/created_at）
+- [PASS] total === rows.length（投影一致性） — total=33 rows=33
+- [PASS] 适配器真实命中 demo/backend（代理观测到请求） — /api/v1/tickets?days=7&status=open
+- [PASS] 周期取数：两次取数数据变化（响应不同）
+- [PASS] 周期取数：行数增长（后端时变） — 33 → 36
+- [PASS] 周期取数：最新工单出现（max(day) 更晚）
+- [PASS] 适配器两次取数均命中后端（代理计数 ≥2） — count=2
+- [PASS] GET /published/[id] 200
+- [PASS] 收藏页 SSR 含标题 + 「最后刷新」角标 + 「轮询 30s」 — htmlLen=32551 命中title=true/最后刷新=true/轮询30s=true
+- [PASS] 收藏页 SSR 含 REST 基址徽标（TICKET_BACKEND 注入）
+- [PASS] GET /published/不存在 → 404
+### E2. 营收收藏页数据路径（契约适配器 → 计数代理 → demo/backend /api/v1/revenue）
+- [PASS] 营收适配器返回投影形状 {rows,totalRevenue,totalOrders,arpu} — rows,totalRevenue,totalOrders,arpu
+- [PASS] 营收 rows 非空（12 月 × 4 业务线 × 4 地区 = 192 行） — rows=192
+- [PASS] rows[].month/segment/region/revenue/orders（x 侧字段，网格完备） — {"month":"2026-01","segment":"cloud","region":"华东","revenue":102.38,"orders":6}
+- [PASS] 营收投影结果零 y 侧字段（无 stat_month/biz_line/region_name/rev_amount/ord_cnt）
+- [PASS] 营收投影一致性：totalRevenue === Σrevenue（±0.05） — meta=27119.66 Σ=27119.659999999996
+- [PASS] 营收投影一致性：totalOrders === Σorders — meta=2747 Σ=2747
+- [PASS] 营收 ARPU === totalRevenue×10000/totalOrders（±0.05） — arpu=98724.65
+- [PASS] 营收适配器真实命中 demo/backend（代理观测到请求） — /api/v1/tickets?days=7&status=open | /api/v1/tickets?days=7&status=open | /api/v1/revenue?months=12&segment=all
+- [PASS] 营收适配器过滤真实生效：months=6&segment=saas → 24 行且全部 saas — rows=24
+- [PASS] 营收适配器过滤请求被代理观测（/api/v1/revenue?months=6&segment=saas）
+- [PASS] 营收周期取数：两次取数数据变化（响应不同）
+- [PASS] 营收周期取数：当月营收增长（新订单推高） — 27119.66 → 27306.2
+- [PASS] 营收适配器两次取数均命中后端（代理计数 ≥2） — count=3
+- [PASS] GET /published/[营收 id] 200
+- [PASS] 营收收藏页 SSR 含标题 + 「最后刷新」角标 + 「轮询 30s」 — htmlLen=39645 命中title=true/最后刷新=true/轮询30s=true
+- [PASS] 营收收藏页 SSR 含 REST 基址 + 「工具 list_revenue」路由徽标
+- [PASS] 营收收藏页 SSR 实际渲染多图表组件树（趋势/业务线对比/地区占比卡片标题可见） — 命中 趋势=true/业务线=true/地区=true
+### G. 模拟数据自动识别（/api/scenarios 发现 + inventory 生成/固化/取数/热更新）
+- [PASS] GET /api/scenarios 200 且返回场景数组 — status=200
+- [PASS] /api/scenarios 发现三场景（tickets/revenue/inventory） — tickets,revenue,inventory
+- [PASS] inventory 场景信息一致（tool list_inventory · builtIn · 轮询 30s · 契约 v1 + projectionHash 同源） — {"id":"inventory","title":"库存看板","tool":"list_inventory","description":"契约工具 list_inventory · GET /api/v1/mock/list_inventory · 轮询 30s","builtIn":true,"refreshI
+- [PASS] 首页 SSR 场景切换器含三场景入口（工单看板 / 企业营收 BI / 库存看板）
+- [PASS] POST /api/chat 未知场景 → 400（按发现列表校验） — status=400
+- [PASS] POST /api/chat（scenario=inventory）200（text/event-stream）
+- [PASS] inventory SSE 含 RUN_FINISHED 且无 RUN_ERROR
+- [PASS] inventory summary 报告越权数据层剥离 2 条（$warehouse、datainventory） — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）
+- [PASS] inventory summary 校验通过（1 轮） — ✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）
+- [PASS] inventory fullDsl 已产出且 root 为首行 — root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], "column", "l")
+- [PASS] inventory fullDsl 注入契约数据层模板（$warehouse + Query + 30s 轮询）
+- [PASS] inventory 仅白名单字段：fullDsl 不含 y 侧字段名（sku_id/item_name/stock_qty/warehouse_loc/updated_at）
+- [PASS] inventory 通用看板组件齐备（Table+Col / LineChart+Series / KPI 卡 / Select+FormControl / Button+@Run / @Sum）
+- [PASS] lang-core validateLang(inventory fullDsl) 通过（仅白名单字段，0 违规）
+- [PASS] POST /api/publish（inventory DSL + inventory 指纹）→ 201 — status=201
+- [PASS] inventory 持久化 DSL 文本与提交值逐字一致
+- [PASS] inventory 适配器返回投影形状 {rows,totalSkus,lowStock} — rows,totalSkus,lowStock
+- [PASS] inventory rows 来自 mock JSON（14 行且 x 侧字段 sku/name/stock/warehouse/day） — rows=14
+- [PASS] inventory 标量与 mock JSON 一致（totalSkus=14 且 lowStock 为整数） — totalSkus=14 lowStock=5
+- [PASS] inventory 适配器真实命中 /api/v1/mock/list_inventory（代理观测） — /api/v1/tickets?days=7&status=open | /api/v1/tickets?days=7&status=open | /api/v1/revenue?months=12&segment=all | /api/v1/revenue?months=6&segment=saas | /api/v1/revenue?months=12&segment=all | /api/v1/mock/list_inventory?warehouse=all
+- [PASS] mock JSON 修改后下一取数反映变化（首行 stock +123 且 lowStock=99，无需重启） — stock=209 lowStock=99
+- [PASS] GET /published/[inventory id] 200
+- [PASS] inventory 收藏页 SSR 含「工具 list_inventory」路由徽标 +「轮询 30s」+ 标题
+- [PASS] inventory 收藏页 SSR 实际渲染通用看板组件树（KPI 卡标题 + 明细卡片标题可见）
+### F. 全新启动冒烟（冷启动 + 健康检查 + 干净关闭）
+- [PASS] 主链路进程已全部退出（3002/4003/4004 释放）
+- [PASS] [README 步骤1] lang-core build 退出码 0
+- [PASS] [README 步骤2] node demo/backend/server.mjs 冷启动监听 4003
+- [PASS] [README 步骤3a] pnpm --dir demo/frontend install 退出码 0 — [WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.onlyBuiltDependencies". See https://pnpm.io/settings for the new home of each setting.
+- [PASS] [README 步骤3b] pnpm --dir demo/frontend dev 冷启动就绪（全量重编译） — http://127.0.0.1:3002
+- [PASS] 冷启动零状态：收藏库为空（无残留状态依赖） — items=0
+- [PASS] 前端健康检查：GET / 200
+- [PASS] 后端健康检查：GET /api/v1/tickets 200 且形状合法
+- [PASS] 后端健康检查：GET /api/v1/revenue 200 且形状合法（双场景端点共存）
+- [PASS] 后端健康检查：GET / 服务自描述 200
+- [PASS] 冒烟后干净关闭（3002/4003 端口释放，无残留进程）
+- [PASS] 无残留状态：.data 不存在（e2e 临时数据已清理）
+- [PASS] 无残留编译缓存：.next-e2e 不存在（默认 .next 未被触碰）
+
+## 关键输出片段
+
+### 工单场景 /api/chat 契约管线报告（节选）
+
+```text
+🔧 契约管线报告 · MOCK_LLM 确定性生成
+- 越权数据层剥离：2 条（$days、data） —— 数据层由契约模板注入
+- autoFixed 确定性修复：1 处（subject -> title）
+- 无法识别字段：无
+- validateLang：通过（0 错误，共 1 轮生成）
+- 固化指纹：contractVersion 3 · projectionHash 4ec8387b · refreshInterval 30s · tool list_tickets
+```
+
+### 营收场景 /api/chat 契约管线报告（节选）
+
+```text
+🔧 契约管线报告 · MOCK_LLM 确定性生成
+- 越权数据层剥离：3 条（$months、$segment、datarevenue） —— 数据层由契约模板注入
+- autoFixed 确定性修复：1 处（rev_amount -> revenue）
+- 无法识别字段：无
+- validateLang：通过（0 错误，共 1 轮生成）
+- 固化指纹：contractVersion 3 · projectionHash 3586fb5f · refreshInterval 30s · tool list_revenue
+```
+
+### 营收 fullDsl（修复后 + 注入数据层，节选）
+
+```text
+root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], "column", "l")
+$months = "12"
+$segment = "all"
+datarevenue = Query("list_revenue", {months: $months, segment: $segment}, {"rows":[],"totalRevenue":0,"totalOrders":0,"arpu":0}, 30)
+header = InlineHeader("企业营收图表", "tool list_revenue · 契约字段驱动")
+monthOptions = [SelectItem("6", "近6个月"), SelectItem("12", "近12个月"), SelectItem("24", "近24个月")]
+segmentOptions = [SelectItem("all", "全部业务线"), SelectItem("saas", "SaaS 订阅"), SelectItem("cloud", "云基础设施"), SelectItem("service", "专业服务"), SelectItem("hardware", "智能硬件")]
+filters = Stack([monthsSelect, segmentSelect, refreshBtn], "row", "m")
+monthsSelect = Select("months", monthOptions, "时间范围", null, $months)
+segmentSelect = Select("segment", segmentOptions, "业务线", null, $segment)
+refreshBtn = Button("立即刷新", Action([@Run(datarevenue)]), "secondary")
+kpiRow = Stack([revenueCard, ordersCard, arpuCard, avgCard], "row", "m")
+revenueCard = Card([TextContent("营收合计（万元）", "small"), TextContent("" + @Round(@Sum(datarevenue.rows.revenue), 1), "large-heavy")])
+ordersCard = Card([TextContent("订单总量", "small"), TextContent("" + datarevenue.totalOrders, "large-heavy")])
+arpuCard = Card([TextContent("客单价 ARPU（元）", "small"), TextContent("" + @Round(datarevenue.arpu, 2), "large-heavy")])
+avgCard = Card([TextContent("行均营收（万元）", "small"), TextContent("" + @Round(@Avg(datarevenue.rows.revenue), 1), "large-heavy")])
+lineCard = Card([CardHeader("月度营收趋势", "华东大区 · 首个业务线"), trendChart])
+trendChart = LineChart(trendRows.month, [Series("营收（万元）", trendRows.revenue)], "natural", "月份", "营收（万元）")
+```
+
+### 固化记录（两场景）
+
+```json
+# 工单: {"id":"ee0a6652-5240-4122-85b3-cbb98f7239a3","title":"e2e 验证看板","dsl":"root = Stack([header, filters, kpiRow, tableCard], \"column\", \"l\")\n$days = \"7\"\n$status = \"open\"\ndata = Query(\"list_tickets\", {days: $days, status: $status}, {\"rows\":[],\"total\":0}, 30)\nheader = InlineHeader(\"工单看板\", \"tool list_tickets · 契约字段驱动\")\ndayOptions = [SelectItem(\"7\", \"近7天\"), SelectItem(\"30\", \"近30天\")]\nstatusOptions = [SelectItem(\"open\", \"未处理\"), SelectItem(\"closed\", \"已关闭\")]\nfilters = Stack([daysSelect, statusSelect], \"row\", \"m\")\ndaysSelect = Select(\"days\", dayOptions, \"时间范围\", null, $days)\nstatusSelect = Select(\"status\", statusOptions, \"状态\", null, $status)\nkpiRow = Stack([totalCard, openCard, sumCard], \"row\", \"m\")\ntotalCard = Card([TextContent(\"工单总数\", \"small\"), TextContent(\"\" + data.total, \"large-heavy\")])\nopenCard = Card([TextContent(\"未处理数量\", \"small\"), TextContent(\"\" + @Count(@Filter(data.rows, \"status\", \"==\", \"open\")), \"large-heavy\")])\nsumCard = Card([TextContent(\"金额合计\", \"small\"), TextContent(\"\" + @Sum(data.rows.amount), \"large-heavy\")])\ntableCard = Card([CardHeader(\"工单明细\", \"按契约字段投影渲染\"), ticketTable])\nticketTable = Table([titleCol, dayCol, amountCol, statusCol])\ntitleCol = Col(\"主题\", data.rows.title)\ndayCol = Col(\"创建时间\", data.rows.day)\namountCol = Col(\"金额\", data.rows.amount, \"number\")\nstatusCol = Col(\"状态\", statusTags)\nstatusTags = @Each(data.rows, \"t\", Tag(t.status, null, \"sm\", t.status == \"open\" ? \"success\" : \"danger\"))","contractVersion":3,"projectionHash":"4ec8387b","publishedAt":1798383758495}
+# 营收: {"id":"85e5fe0f-91ef-401c-be3c-b6401331f801","title":"e2e 营收 BI 看板","dsl":"root = Stack([header, filters, kpiRow, lineCard, barPieRow, tableCard], \"column\", \"l\")\n$months = \"12\"\n$segment = \"all\"\ndatarevenue = Query(\"list_revenue\", {months: $months, segment: $segment}, {\"rows\":[],\"totalRevenue\":0,\"totalOrders\":0,\"arpu\":0}, 30)\nheader = InlineHeader(\"企业营收图表\", \"tool list_revenue · 契约字段驱动\")\nmonthOptions = [SelectItem(\"6\", \"近6个月\"), SelectItem(\"12\", \"近12个月\"), SelectItem(\"24\", \"近24个月\")]\nsegmentOptions = [SelectItem(\"all\", \"全部业务线\"), SelectItem(\"saas\", \"SaaS 订阅\"), SelectItem(\"cloud\", \"云基础设施\"), SelectItem(\"service\", \"专业服务\"), SelectItem(\"hardware\", \"智能硬件\")]\nfilters = Stack([monthsSelect, segmentSelect, refreshBtn], \"row\", \"m\")\nmonthsSelect = Select(\"months\", monthOptions, \"时间范围\", null, $months)\nsegmentSelect = Select(\"segment\", segmentOptions, \"业务线\", null, $segment)\nrefreshBtn = Button(\"立即刷新\", Action([@Run(datarevenue)]), \"secondary\")\nkpiRow = Stack([revenueCard, ordersCard, arpuCard, avgCard], \"row\", \"m\")\nrevenueCard = Card([TextContent(\"营收合计（万元）\", \"small\"), TextContent(\"\" + @Round(@Sum(datarevenue.rows.revenue), 1), \"large-heavy\")])\nordersCard = Card([TextContent(\"订单总量\", \"small\"), TextContent(\"\" + datarevenue.totalOrders, \"large-heavy\")])\narpuCard = Card([TextContent(\"客单价 ARPU（元）\", \"small\"), TextContent(\"\" + @Round(datarevenue.arpu, 2), \"large-heavy\")])\navgCard = Card([TextContent(\"行均营收（万元）\", \"small\"), TextContent(\"\" + @Round(@Avg(datarevenue.rows.revenue), 1), \"large-heavy\")])\nlineCard = Card([CardHeader(\"月度营收趋势\", \"华东大区 · 首个业务线\"), trendChart])\ntrendChart = LineChart(trendRows.month, [Series(\"营收（万元）\", trendRows.revenue)], \"natural\", \"月份\", \"营收（万元）\")\ntrendRows = @Filter(@Filter(datarevenue.rows, \"segment\", \"==\", firstSegment), \"region\", \"==\", \"华东\")\nfirstSegment = @First(datarevenue.rows.segment)\nbarPieRow = Stack([barCard, pieCard], \"row\", \"m\")\nbarCard = Card([CardHeader(\"业务线对比\", \"最新月份 · 全区域合计\"), bizBar])\nbizBar = BarChart([\"SaaS 订阅\", \"云基础设施\", \"专业服务\", \"智能硬件\"], [Series(\"营收（万元）\", [saasRev, cloudRev, serviceRev, hardwareRev])], \"grouped\", \"业务线\", \"营收（万元）\")\nsaasRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"saas\").revenue)\ncloudRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"cloud\").revenue)\nserviceRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"service\").revenue)\nhardwareRev = @Sum(@Filter(latestRows, \"segment\", \"==\", \"hardware\").revenue)\nlatestRows = @Filter(datarevenue.rows, \"month\", \"==\", latestMonth)\nlatestMonth = @Last(datarevenue.rows.month)\npieCard = Card([CardHeader(\"地区占比\", \"最新月份 · 营收占比\"), regionPie])\nregionPie = PieChart(regionSlices, null, \"donut\")\nregionSlices = [Slice(\"华东\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华东\").revenue)), Slice(\"华北\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华北\").revenue)), Slice(\"华南\", @Sum(@Filter(latestRows, \"region\", \"==\", \"华南\").revenue)), Slice(\"西部\", @Sum(@Filter(latestRows, \"region\", \"==\", \"西部\").revenue))]\ntableCard = Card([CardHeader(\"月度明细\", \"按契约字段投影渲染\"), revenueTable])\nrevenueTable = Table([monthCol, segmentCol, regionCol, revenueCol, ordersCol])\nmonthCol = Col(\"月份\", datarevenue.rows.month)\nsegmentCol = Col(\"业务线\", datarevenue.rows.segment)\nregionCol = Col(\"地区\", datarevenue.rows.region)\nrevenueCol = Col(\"营收（万元）\", datarevenue.rows.revenue, \"number\")\nordersCol = Col(\"订单量\", datarevenue.rows.orders, \"number\")","contractVersion":3,"projectionHash":"3586fb5f","publishedAt":1798383758703}
+```
+
+### 模拟数据自动识别（G 组）发现结果与 inventory 生成
+
+```text
+# /api/scenarios 发现: tickets(list_tickets,内置) | revenue(list_revenue,内置) | inventory(list_inventory,内置)
+# inventory 契约管线报告:
+🔧 契约管线报告 · MOCK_LLM 确定性生成
+- 越权数据层剥离：2 条（$warehouse、datainventory） —— 数据层由契约模板注入
+- autoFixed 确定性修复：0 处
+- 无法识别字段：无
+- validateLang：通过（0 错误，共 1 轮生成）
+- 固化指纹：contractVersion 1 · projectionHash 082c4a83 · refreshInterval 30s · tool list_inventory
+# inventory fullDsl（通用看板合成，节选前 14 行）:
+root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], "column", "l")
+$warehouse = "all"
+datainventory = Query("list_inventory", {warehouse: $warehouse}, {"rows":[],"totalSkus":0,"lowStock":0}, 30)
+datainventoryHeader = InlineHeader("库存看板", "tool list_inventory · 契约字段驱动")
+datainventoryWarehouseOptions = [SelectItem("all", "全部仓库"), SelectItem("SH01", "上海一号仓"), SelectItem("SH02", "上海二号仓"), SelectItem("BJ01", "北京一号仓"), SelectItem("CD01", "成都一号仓")]
+datainventoryWarehouseSelect = Select("warehouse", datainventoryWarehouseOptions, "warehouse", null, $warehouse)
+datainventoryRefreshBtn = Button("立即刷新", Action([@Run(datainventory)]), "secondary")
+datainventoryWarehouseControl = FormControl("warehouse", datainventoryWarehouseSelect)
+datainventoryFilters = Stack([datainventoryWarehouse, datainventoryRefreshBtn], "row", "m")
+datainventoryTotalSkusCard = Card([CardHeader("totalSkus"), TextContent("" + datainventory.totalSkus, "large-heavy")])
+datainventoryLowStockCard = Card([CardHeader("lowStock"), TextContent("" + datainventory.lowStock, "large-heavy")])
+datainventoryStockSumCard = Card([CardHeader("stock 合计"), TextContent("" + @Sum(datainventory.rows.stock), "large-heavy")])
+datainventoryKpiRow = Stack([datainventoryTotalSkusCard, datainventoryLowStockCard, datainventoryStockSumCard], "row", "m")
+datainventoryTrendChart = LineChart(datainventory.rows.day, [Series("stock", datainventory.rows.stock)], "natural", "day")
+```
+
+### 固化记录（inventory，G 组）
+
+```json
+# 库存: {"id":"6b754142-39e0-4588-a935-b3a4694c20a6","title":"e2e 库存看板","dsl":"root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], \"column\", \"l\")\n$warehouse = \"all\"\ndatainventory = Query(\"list_inventory\", {warehouse: $warehouse}, {\"rows\":[],\"totalSkus\":0,\"lowStock\":0}, 30)\ndatainventoryHeader = InlineHeader(\"库存看板\", \"tool list_inventory · 契约字段驱动\")\ndatainventoryWarehouseOptions = [SelectItem(\"all\", \"全部仓库\"), SelectItem(\"SH01\", \"上海一号仓\"), SelectItem(\"SH02\", \"上海二号仓\"), SelectItem(\"BJ01\", \"北京一号仓\"), SelectItem(\"CD01\", \"成都一号仓\")]\ndatainventoryWarehouseSelect = Select(\"warehouse\", datainventoryWarehouseOptions, \"warehouse\", null, $warehouse)\ndatainventoryRefreshBtn = Button(\"立即刷新\", Action([@Run(datainventory)]), \"secondary\")\ndatainventoryWarehouseControl = FormControl(\"warehouse\", datainventoryWarehouseSelect)\ndatainventoryFilters = Stack([datainventoryWarehouse, datainventoryRefreshBtn], \"row\", \"m\")\ndatainventoryTotalSkusCard = Card([CardHeader(\"totalSkus\"), TextContent(\"\" + datainventory.totalSkus, \"large-heavy\")])\ndatainventoryLowStockCard = Card([CardHeader(\"lowStock\"), TextContent(\"\" + datainventory.lowStock, \"large-heavy\")])\ndatainventoryStockSumCard = Card([CardHeader(\"stock 合计\"), TextContent(\"\" + @Sum(datainventory.rows.stock), \"large-heavy\")])\ndatainventoryKpiRow = Stack([datainventoryTotalSkusCard, datainventoryLowStockCard, datainventoryStockSumCard], \"row\", \"m\")\ndatainventoryTrendChart = LineChart(datainventory.rows.day, [Series(\"stock\", datainventory.rows.stock)], \"natural\", \"day\")\ndatainventoryTrendCard = Card([CardHeader(\"趋势\", \"按 day\"), datainventoryTrendChart])\ndatainventoryTable = Table([datainventorySkuCol, datainventoryNameCol, datainventoryStockCol, datainventoryWarehouseCol, datainventoryDayCol])\ndatainventoryTableCard = Card([CardHeader(\"库存看板 明细\", \"按契约字段投影渲染\"), datainventoryTable])\ndatainventorySkuCol = Col(\"sku\", datainventory.rows.sku)\ndatainventoryNameCol = Col(\"name\", datainventory.rows.name)\ndatainventoryStockCol = Col(\"stock\", datainventory.rows.stock, \"number\")\ndatainventoryWarehouseCol = Col(\"warehouse\", datainventory.rows.warehouse)\ndatainventoryDayCol = Col(\"day\", datainventory.rows.day)","contractVersion":1,"projectionHash":"082c4a83","publishedAt":1798383773129}
+```
+
+### 适配器两次取数（经计数代理，投影后 x 侧形状）
+
+```text
+# 工单第一次: {"rows":[{"title":"考勤系统补签","day":"2026-12-27T15:02:38.505Z","amount":3601.51,"status":"open"},{"title":"门禁权限申请","day":"2026-12-27T15:02:37.691Z","amount":1584.5,"status":"open"},{"title":"笔记本电池鼓包","day":"2026-12-27T15:02:36.880Z","amount":2486.33,"status":"open"},{"title":"办公软件许可证过期","day":"2026-12-
+# 工单 3.5s 后: {"rows":[{"title":"键盘进水失灵","day":"2026-12-27T15:02:41.751Z","amount":3990.66,"status":"open"},{"title":"VPN 连接频繁掉线","day":"2026-12-27T15:02:40.936Z","amount":1471.63,"status":"open"},{"title":"视频会议杂音","day":"2026-12-27T15:02:40.123Z","amount":2136.22,"status":"open"},{"title":"键盘进水失灵","day":"2026-12
+# 营收第一次: {"rows":[{"month":"2026-01","segment":"cloud","region":"华东","revenue":102.38,"orders":6},{"month":"2026-01","segment":"cloud","region":"华北","revenue":176.53,"orders":11},{"month":"2026-01","segment":"cloud","region":"华南","revenue":237.5,"orders":13},{"month":"2026-01","segment":"cloud","region":"西部"
+# 营收 3.5s 后: {"rows":[{"month":"2026-01","segment":"cloud","region":"华东","revenue":102.38,"orders":6},{"month":"2026-01","segment":"cloud","region":"华北","revenue":176.53,"orders":11},{"month":"2026-01","segment":"cloud","region":"华南","revenue":237.5,"orders":13},{"month":"2026-01","segment":"cloud","region":"西部"
+# 库存第一次（mock JSON 静态数据）: {"rows":[{"sku":"SKU-1001","name":"27寸4K显示器","stock":86,"warehouse":"SH01","day":"2026-12-26T09:40:00Z"},{"sku":"SKU-1002","name":"机械键盘（红轴）","stock":12,"warehouse":"SH01","day":"2026-12-26T09:45:00Z"},{"sku":"SKU-1003","name":"无线会议麦克风","stock":45,"warehouse":"SH02","day":"2026-12-26T10:05:00Z"},{"sk
+# 库存 mock 热更新后: mock 文件热更新：首行 stock 86 → 209；lowStock → 99
+# 代理观测请求: /api/v1/tickets?days=7&status=open , /api/v1/tickets?days=7&status=open
+# 工单后端时变: total 5 → 9；新工单 TCK-0028（subject=办公软件许可证过期）
+# 营收后端时变: 当月 total_revenue 1012.93 → 1076.33；arpu 94666.36 → 94414.91
+```
+
+### 指纹一致性（三契约各自计算）
+
+- 工单：脚本独立计算 projectionHash = `4ec8387b`；/api/chat 报告 = `4ec8387b`；/api/publish 持久化 = `4ec8387b`
+- 营收：脚本独立计算 projectionHash = `3586fb5f`；/api/chat 报告 = `3586fb5f`；/api/publish 持久化 = `3586fb5f`
+- 库存：脚本独立计算 projectionHash = `082c4a83`；/api/scenarios = `082c4a83`；/api/publish 持久化 = `082c4a83`
+
+## 营收场景人工验证清单（新增，按顺序操作）
+
+| # | 验收点 | 操作步骤 | 预期现象 |
+| --- | --- | --- | --- |
+| 1 | 场景入口 | 打开前台首页，看对话区顶部 | ThreadHeader 左侧有两个场景按钮「工单看板 / 企业营收 BI」，当前选中项高亮；starters 快捷指令随场景切换 |
+| 2 | 营收生成 | 切到「企业营收 BI」，点快捷指令「企业营收 BI」 | 时间线显示「剥离 3 条越权数据层 · autoFixed 修复 1 处（rev_amount -> revenue）」；对话内渲染多图表看板（趋势线/业务线柱状/地区饼图/KPI/明细表，方案 A 为 defaults 静态值） |
+| 3 | 草稿画布（方案 B） | 看右侧画布 | 画布以营收契约 fixture 静态渲染同一份 DSL（画布头显示 契约 v3 · 营收 projectionHash · list_revenue） |
+| 4 | 收藏固化 | 点「★ 收藏固化」 | 收藏列表出现营收条目；与工单条目并存（按 DSL 工具名各自过闸门） |
+| 5 | 营收大屏 | 打开营收收藏条目 /published/[id] | 徽标「● 最后刷新 hh:mm:ss」「轮询 30s」「REST 基址」「工具 list_revenue」「契约 v3 · 营收 hash」；表格为真实后端数据（月份/业务线/地区/营收/订单量五列） |
+| 6 | 30s 周期刷新 | 停留约 35~65 秒 | 「最后刷新」角标每 30 秒更新；当月行营收/订单量随后端每 5 秒新订单增长，地区占比饼图微移，ARPU 随重算变化 |
+| 7 | 筛选联动 | 在大屏切换「时间范围/业务线」下拉 | Query 参数随 $months/$segment 变化重查（行数变为 N 月 × 4 地区）；点「立即刷新」按钮立即重取（@Run 强制 invalidate） |
+
+## 模拟数据自动识别人工验证清单（G 组新增：人工补充场景 → 免改码免重启生效）
+
+| # | 验收点 | 操作步骤 | 预期现象 |
+| --- | --- | --- | --- |
+| 1 | 内置范本 | 打开前台首页 | 场景切换器含「工单看板 / 企业营收 BI / 库存看板」三个按钮；切到「库存看板」出现「生成库存看板」提问模板（通用场景自动生成） |
+| 2 | 库存生成 | 切到「库存看板」，点快捷指令「库存看板」 | 时间线显示「剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）」；对话内渲染通用看板（仓库筛选下拉 + KPI 卡 + 趋势图 + 明细表 + 立即刷新按钮） |
+| 3 | 固化与大屏 | 点「★ 收藏固化」→ 打开 /published/[id] | 徽标「工具 list_inventory」「轮询 30s」；表格为 mock-data/list_inventory.json 真实数据（sku/name/stock/warehouse/day 五列，14 行） |
+| 4 | mock 数据热更新 | 编辑 demo/backend/mock-data/list_inventory.json（如改某行 stock_qty），保存后等待 ≤30s | 下个轮询周期大屏即反映新值（mtime 缓存重读，无需重启任何进程） |
+| 5 | 人工补充新场景 | 复制 inventory 两文件改名（如 contracts/assets.contract.json + mock-data/list_assets.json，改 tool/字段），**刷新浏览器** | 场景切换器自动出现新场景按钮 + 提问模板；生成→固化→大屏轮询全链路可用（不改代码、不重启） |
+
+> 机制不变性备注：模拟数据自动识别复用同一条 契约扫描（validateContract）→ compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询 管线；新增仅为契约文件 + mock 数据文件 + 通用看板合成器（generateGenericDashboard）。
+
+> 机制不变性备注：营收场景与工单场景共用同一条 compileContract → 官方 generateSystemPrompt → 生成闭环 → 固化闸门 → 适配器轮询管线；新增仅为一份契约 JSON + 场景入口路由。

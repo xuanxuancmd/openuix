@@ -200,7 +200,12 @@ body {
   }
 }
 
-/* ── 聊天内的契约管线摘要（常驻可见，替代官方折叠卡里的文本行） ─────────── */
+/* ── 聊天内的契约管线摘要（常驻可见，替代官方折叠卡里的文本行） ───────────
+ * pre-wrap：文本步骤可能是多行（chat-debug-inline 起，Prompt/DSL 调试开关打开时
+ * route.ts 会在对话内插入 📋 提示词 / 📄 终稿 两类多行调试消息，经
+ * PipelineTimeline 渲染为本块的 <p>）；默认浏览器会把换行折叠成空格，多行内容
+ * 会糊成一段。对既有单行步骤（摘要行 / 思考流标题行）渲染结果不变。
+ */
 .demo-pipeline-note {
   margin: 4px 0 8px;
   padding: 10px 14px;
@@ -215,6 +220,7 @@ body {
 .demo-pipeline-note p {
   margin: 0;
   word-break: break-word;
+  white-space: pre-wrap; /* 保留调试消息的换行与缩进；单行步骤不受影响 */
 }
 
 /* ── 场景入口（ThreadHeader.start 槽：工单看板 ⇄ 企业营收 BI） ─────────── */
@@ -306,4 +312,80 @@ body {
   max-width: 1200px;
   width: 100%;
   margin: 0 auto;
+}
+
+/* ── LUI 调试工具（ThreadHeader 下沿；「DSL」/「Prompt」两个调试 toggle） ──────
+ * chat-debug-inline 起，chip 语义 =「本轮起对话内实时穿插该类调试内容」：
+ * 调试正文由 /api/chat 以消息形式发进对话（📋 提示词 / 📄 终稿，经
+ * PipelineTimeline 的文本步骤渲染），不再有浮动面板 —— 面板相关样式已随
+ * DebugInspector 的面板实现一并移除。
+ * 结构：demo-debug-host（end 槽内 0×0 占位，不参与 header 三列网格宽度分配）
+ *   → demo-debug-layer（absolute 锚在 ThreadHeader 下沿：header 是最近的定位
+ *     祖先，top:100% 即 header 底边）→ toolbar（两个 chip）。
+ * 避让：DebugInspector 用 ResizeObserver 把 --openui-agent-floating-top 内联写到
+ * chat panel（与官方 Composer 的 useComposerSlotHeight 同款模式），聊天内容往下
+ * 让位、绝不被遮挡；层本身 pointer-events:none，只有子元素恢复交互 —— 空白
+ * 区域不挡聊天滚动。
+ */
+.demo-debug-host {
+  /* 行内零占位：全部子元素 absolute */
+  display: block;
+  width: 0;
+  height: 0;
+}
+
+.demo-debug-layer {
+  position: absolute;
+  top: 100%; /* ThreadHeader（定位祖先）的下沿 */
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.demo-debug-layer > * {
+  pointer-events: auto;
+}
+
+/* toolbar 行本身透传点击（只有 chips 接收）——空白区域不挡聊天交互 */
+.demo-debug-layer > .demo-debug-toolbar {
+  pointer-events: none;
+}
+
+.demo-debug-layer > .demo-debug-toolbar > .demo-debug-chip {
+  pointer-events: auto;
+}
+
+.demo-debug-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 12px; /* 与 ThreadHeader 的水平 inset 对齐 */
+}
+
+.demo-debug-chip {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--openui-border-default, rgba(0, 0, 0, 0.14));
+  background: var(--openui-foreground, #fff);
+  color: var(--openui-text-neutral-secondary, #525252);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.demo-debug-chip:hover {
+  color: var(--openui-text-neutral-primary, #171717);
+}
+
+.demo-debug-chip--active {
+  background: #171717;
+  border-color: #171717;
+  color: #fafafa;
 }

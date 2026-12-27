@@ -1,0 +1,66 @@
+data: {"type":"TEXT_MESSAGE_START","messageId":"pipeline-summary","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"pipeline-summary","delta":"✅ 契约管线：剥离 2 条越权数据层 · autoFixed 修复 0 处 · 校验通过（1 轮）"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"pipeline-summary"}
+
+data: {"type":"TOOL_CALL_START","toolCallId":"contract-pipeline","toolCallName":"contract_pipeline"}
+
+data: {"type":"TOOL_CALL_END","toolCallId":"contract-pipeline"}
+
+data: {"type":"TOOL_CALL_RESULT","toolCallId":"contract-pipeline","content":"🔧 契约管线报告 · MOCK_LLM 确定性生成\n- 越权数据层剥离：2 条（$warehouse、datainventory） —— 数据层由契约模板注入\n- autoFixed 确定性修复：0 处\n- 无法识别字段：无\n- validateLang：通过（0 错误，共 1 轮生成）\n- 固化指纹：contractVersion 1 · projectionHash 082c4a83 · refreshInterval 30s · tool list_inventory"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"generated-dsl","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"root = Stack([datainventoryHeader, datainventoryFilters, datainventoryKpiRow, datainventoryTrendCard, datainventoryTableCard], \"column\", \"l\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"$warehouse = \"all\"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventory = Query(\"list_inventory\", {warehouse: $warehouse}, {\"rows\":[],\"totalSkus\":0,\"lowStock\":0}, 30)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryHeader = InlineHeader(\"库存看板\", \"tool list_inventory · 契约字段驱动\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryWarehouseOptions = [SelectItem(\"all\", \"全部仓库\"), SelectItem(\"SH01\", \"上海一号仓\"), SelectItem(\"SH02\", \"上海二号仓\"), SelectItem(\"BJ01\", \"北京一号仓\"), SelectItem(\"C"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"D01\", \"成都一号仓\")]"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryWarehouseSelect = Select(\"warehouse\", datainventoryWarehouseOptions, \"warehouse\", null, $warehouse)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryRefreshBtn = Button(\"立即刷新\", Action([@Run(datainventory)]), \"secondary\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryWarehouseControl = FormControl(\"warehouse\", datainventoryWarehouseSelect)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryFilters = Stack([datainventoryWarehouse, datainventoryRefreshBtn], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryTotalSkusCard = Card([CardHeader(\"totalSkus\"), TextContent(\"\" + datainventory.totalSkus, \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryLowStockCard = Card([CardHeader(\"lowStock\"), TextContent(\"\" + datainventory.lowStock, \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryStockSumCard = Card([CardHeader(\"stock 合计\"), TextContent(\"\" + @Sum(datainventory.rows.stock), \"large-heavy\")])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryKpiRow = Stack([datainventoryTotalSkusCard, datainventoryLowStockCard, datainventoryStockSumCard], \"row\", \"m\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryTrendChart = LineChart(datainventory.rows.day, [Series(\"stock\", datainventory.rows.stock)], \"natural\", \"day\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryTrendCard = Card([CardHeader(\"趋势\", \"按 day\"), datainventoryTrendChart])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryTable = Table([datainventorySkuCol, datainventoryNameCol, datainventoryStockCol, datainventoryWarehouseCol, datainventoryDayCol])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryTableCard = Card([CardHeader(\"库存看板 明细\", \"按契约字段投影渲染\"), datainventoryTable])\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventorySkuCol = Col(\"sku\", datainventory.rows.sku)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryNameCol = Col(\"name\", datainventory.rows.name)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryStockCol = Col(\"stock\", datainventory.rows.stock, \"number\")\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryWarehouseCol = Col(\"warehouse\", datainventory.rows.warehouse)\n"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"generated-dsl","delta":"datainventoryDayCol = Col(\"day\", datainventory.rows.day)"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"generated-dsl"}
+
+data: {"type":"RUN_FINISHED"}
+

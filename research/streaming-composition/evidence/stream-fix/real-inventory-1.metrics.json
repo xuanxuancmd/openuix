@@ -1,0 +1,38 @@
+{
+  "status": 200,
+  "contentType": "text/event-stream; charset=utf-8",
+  "tFirstByteMs": 1310,
+  "tFirstEventMs": 1310,
+  "rawMessages": [],
+  "events": {
+    "TEXT_MESSAGE_START": 1,
+    "TEXT_MESSAGE_CHUNK": 5649,
+    "TEXT_MESSAGE_END": 1,
+    "TOOL_CALL_START": 0,
+    "TOOL_CALL_END": 0,
+    "TOOL_CALL_RESULT": 0,
+    "RUN_FINISHED": 0,
+    "RUN_ERROR": 1
+  },
+  "tRootLineMs": null,
+  "tRunFinishedMs": null,
+  "tRunErrorMs": 120124,
+  "runErrorMessage": "The operation was aborted due to timeout",
+  "chunkGapMs": {
+    "min": null,
+    "max": null,
+    "avg": null,
+    "n": 0
+  },
+  "progressCurve": [
+    [
+      120132,
+      0
+    ]
+  ],
+  "segments": {
+    "generating-reason": "42020 chars, head: 🧠 模型思考中（思考流仅作过程展示，不参与画布渲染） ⏎ ]]>openui:context ⏎ The user wants an inventory dashbo"
+  },
+  "eventLog": [],
+  "totalMs": 120132
+}

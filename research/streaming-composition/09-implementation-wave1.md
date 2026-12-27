@@ -110,3 +110,38 @@ pnpm --dir demo/frontend dev
 **对"当前是流式渲染吗"的准确回答**：前端画布是流式的——SSE 分块下发 DSL，`root =` 一到即命中渲染，画布随语句到达逐条生长（MOCK 实测渐进）；真实 LLM 下观感不是流式，因为 `/api/chat` 在服务端非流式聚合完整输出（glm-5.3 看板任务 >120s）才开始发首字节。
 
 **遗留决策点**：根治真实 LLM 体验需把 `openAICall` 改为 `stream:true` 透传（管线架构变更，涉及契约管线在流中逐块执行的方式），或调高 `OPENAI_TIMEOUT_MS`（≥240s）/演示用 `MOCK_LLM=1`。**验证**：隔离构建通过 + e2e 复跑 **149/149 全绿**；证据 `evidence/chat-ux-fix/`（9 截图 + 2 探针脚本 + 4 计时 JSON）。用户 3000 端口旧 dev server（16:45 依赖切换前启动）需重启以加载工作区依赖与本轮修复。
+
+---
+
+## 八、真实 LLM 流式化 + LUI 调试开关（stream-fix / lui-toggles，2026-12-27 深夜）
+
+§七 的"遗留决策点"由用户拍板执行，双子代理并行交付（文件集不相交）：
+
+### 8.1 真流式（stream-fix，只改 route.ts 一个文件）
+
+**关键实测发现（改变设计）**：glm-5.3 是思考型模型，网关把 `reasoning_content`（思考流）与 `content`（程序正文）作为先后两条流下发——直探网关实测：思考相位 0.99s→235s（86,529 字符），正文相位仅 235s→241s（~3k 字符）。**只透传 content 的朴素流式首字节仍要 3-4 分钟**，必须把思考流也透传。
+
+**最终设计**：`openAICall(messages, cb?)` 改 `stream:true` 逐行解析 SSE——`delta.content` 累积进返回值（**保持 LlmCall `(messages)=>Promise<string>` 契约，契约管线与反思重试零改动**），`delta.reasoning_content` 只透出不进管线。每轮两条过程消息：
+- `generating-reason(-N)`：首块 `🧠 模型思考中…\n]]>openui:context\n`，思考流正文落协议 **context 节**——`parseMessage` 的 content 节只剩说明行（永不含 `root =`），画布提取与对话列都不会误当程序；
+- `generating-raw(-N)`：前缀 `]]>openui:content\n` 标记（渲染语义与裸文本一致），**含 `]]>openui:` 的 assistant 消息不进后续 LLM 历史**（思考流不会被回灌给模型，历史形状与改造前一致）；
+- 反思重试每轮新 messageId；超时为**每轮总超时**，abort 时已开消息补 END 再上抛（每个 START 必有 END）。
+
+**实测数字**：首 SSE 字节 **1.97s**；思考流 2.0s→164.8s 渐进透出（~7,770 chunk）；画布 **164.8s**（root= 落地）开始逐语句生长；171.07s RUN_FINISHED（300s 预算）。120s 配置下今日网关延迟（思考相位 163-235s 波动）大概率在思考中途 abort——现在是"看得见思考流 + 干净 RUN_ERROR"而非全黑等待；**建议 `.env` 的 `OPENAI_TIMEOUT_MS` 提到 ≥300000**（用户侧决策）。
+
+**兼容性**：MOCK 三场景 SSE 改前后**逐字节 MD5 一致**（e2e 依赖的形状不变）；e2e **149/149**；生产构建 + tsc 通过。
+
+### 8.2 LUI 调试开关（lui-toggles）
+
+- **「DSL」toggle**：ThreadHeader end 槽 DebugInspector（零 in-flow 占位浮层，锚 header 下沿，ResizeObserver 避让同步——Composer 同款模式）；DSL 面板实时显示草稿程序（`extractLatestDsl` 提取为 `src/lib/latest-dsl.ts` 共享 util，与画布同源），流式期间随 chunk 增长、自动贴底、选中即复制；
+- **「Prompt」toggle**：经新端点 `POST /api/debug/prompt`（与 /api/chat 同形入参，复用同一套 discoverScenarios + buildSystemPrompt，**只读预演"下一次调用将发送的完整提示词"**）显示 systemPrompt + llmMessages，按场景缓存、150ms 防抖；过程消息过滤已由主代理同步到该端点（与 route.ts 的 `]]>openui:` 剔除一致）；
+- 实测：3 场景 tab elementFromPoint 全命中、tab 与 chip 间距 52px、面板与首条消息净距 12px、关闭后避让回落；Playwright 三截图存 `evidence/lui-toggles/`。
+
+### 8.3 遗留项
+
+1. `.env` 超时预算（120s）vs 思考相位波动的决策留给用户（≥300s 推荐）；
+2. 思考流进线程 localStorage（每轮几十 KB，多轮累积有配额压力——可后续在存储层过滤过程消息）；
+3. 真实模式反思重试路径无活体样本（三次真实运行均 1 轮通过；新 messageId + END 兜底与已实测的 abort 路径共享代码）；
+4. `/verify` 页未挂 DebugInspector（自包含组件，挂 `<DebugInspector />` 即可复用，需一次目检）；
+5. 移动端 ThreadHeader 隐藏 → 调试 UI 不可见（画布亦隐藏，桌面优先范围）。
+
+证据：`evidence/stream-fix/`（19 文件 1.2MB：三场景 MOCK SSE 基线/改后对照、两轮真实 SSE 全程捕获 + metrics、探针脚本）+ `evidence/lui-toggles/`（3 截图）。
