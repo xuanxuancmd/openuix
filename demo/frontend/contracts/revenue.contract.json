@@ -1,0 +1,104 @@
+{
+  "contractVersion": 3,
+  "tool": "list_revenue",
+  "title": "企业营收月度明细",
+
+  "rest": {
+    "method": "GET",
+    "path": "/api/v1/revenue",
+    "auth": "bearer",
+    "timeoutMs": 8000
+  },
+
+  "backendSchema": {
+    "type": "object",
+    "required": ["records", "meta"],
+    "properties": {
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["stat_month", "biz_line", "region_name", "rev_amount", "ord_cnt"],
+          "properties": {
+            "stat_month": { "type": "string" },
+            "biz_line": { "type": "string", "enum": ["cloud", "hardware", "saas", "service"] },
+            "region_name": { "type": "string", "enum": ["华东", "华北", "华南", "西部"] },
+            "rev_amount": { "type": "number" },
+            "ord_cnt": { "type": "integer" }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "properties": {
+          "total_rows": { "type": "integer" },
+          "total_revenue": { "type": "number" },
+          "total_orders": { "type": "integer" },
+          "arpu": { "type": "number" }
+        }
+      }
+    }
+  },
+
+  "projection": {
+    "rows": {
+      "month": "records[*].stat_month",
+      "segment": "records[*].biz_line",
+      "region": "records[*].region_name",
+      "revenue": "records[*].rev_amount",
+      "orders": "records[*].ord_cnt"
+    },
+    "totalRevenue": "meta.total_revenue",
+    "totalOrders": "meta.total_orders",
+    "arpu": "meta.arpu"
+  },
+
+  "modelView": {
+    "var": "datarevenue",
+    "fields": ["month", "segment", "region", "revenue", "orders"],
+    "states": {
+      "months": {
+        "type": "string",
+        "default": "12",
+        "options": [
+          ["6", "近6个月"],
+          ["12", "近12个月"],
+          ["24", "近24个月"]
+        ]
+      },
+      "segment": {
+        "type": "string",
+        "default": "all",
+        "options": [
+          ["all", "全部业务线"],
+          ["saas", "SaaS 订阅"],
+          ["cloud", "云基础设施"],
+          ["service", "专业服务"],
+          ["hardware", "智能硬件"]
+        ]
+      }
+    },
+    "defaults": { "rows": [], "totalRevenue": 0, "totalOrders": 0, "arpu": 0 },
+    "refreshInterval": 30
+  },
+
+  "aliases": {
+    "stat_month": "month",
+    "biz_month": "month",
+    "period": "month",
+    "ym": "month",
+    "biz_line": "segment",
+    "line": "segment",
+    "business": "segment",
+    "regionName": "region",
+    "area": "region",
+    "rev_amount": "revenue",
+    "sales": "revenue",
+    "income": "revenue",
+    "amount": "revenue",
+    "ord_cnt": "orders",
+    "order_count": "orders",
+    "orderCount": "orders",
+    "count": "orders"
+  }
+}

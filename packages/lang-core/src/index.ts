@@ -97,3 +97,41 @@ export { ToolNotFoundError } from "./runtime/toolProvider";
 // ── Validation ──
 export { builtInValidators, parseRules, parseStructuredRules, validate } from "./utils/validation";
 export type { ParsedRule, ValidatorFn } from "./utils/validation";
+
+// ── REST contract (single source of truth) ──
+export {
+  CONTRACT_JSON_SCHEMA,
+  adapterFactory,
+  buildContractSystemPrompt,
+  checkBinding,
+  compileContract,
+  contractPaths,
+  contractPromptOptions,
+  contractRules,
+  editDistance,
+  extractMemberPaths,
+  projectResponse,
+  repair,
+  stripDataLayer,
+  toolSpecOf,
+  validateContract,
+  validateLang,
+} from "./contract";
+export type {
+  Aliases,
+  BackendSchema,
+  CompileOptions,
+  CompiledContract,
+  Contract,
+  ContractValidation,
+  LangValidation,
+  ModelState,
+  ModelView,
+  Projection,
+  RepairResult,
+  RestAdapter,
+  RestFetch,
+  RestFetchResponse,
+  RestSpec,
+  Rules,
+} from "./contract";

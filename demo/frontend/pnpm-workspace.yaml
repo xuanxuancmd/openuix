@@ -1,0 +1,19 @@
+# 独立工作区（不注册进仓库 examples 目录体系，见 demo/frontend README）。
+# 允许原生构建脚本，pnpm 各版本读取位置不同，故同一列表出现多处：
+# package.json "pnpm" 字段（<=10.13）、onlyBuiltDependencies（10.14+）、allowBuilds（>=11）。
+onlyBuiltDependencies:
+  - "@openuidev/lang-core"
+  - esbuild
+  - sharp
+  - unrs-resolver
+allowBuilds:
+  "@openuidev/lang-core": true
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+packages: ["."]
+minimumReleaseAgeExclude:
+  - "@openuidev/*"
+# 与 package.json "pnpm.overrides" 相同（pnpm 10.14+ 不再读取后者）。
+overrides:
+  "postcss@<8.5.10": ">=8.5.10"

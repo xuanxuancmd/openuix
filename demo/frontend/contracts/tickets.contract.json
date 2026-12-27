@@ -1,0 +1,89 @@
+{
+  "contractVersion": 3,
+  "tool": "list_tickets",
+  "title": "工单列表",
+
+  "rest": {
+    "method": "GET",
+    "path": "/api/v1/tickets",
+    "auth": "bearer",
+    "timeoutMs": 8000
+  },
+
+  "backendSchema": {
+    "type": "object",
+    "required": ["list", "meta"],
+    "properties": {
+      "list": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "subject", "created_at", "amount", "status"],
+          "properties": {
+            "id": { "type": "string" },
+            "subject": { "type": "string" },
+            "created_at": { "type": "string", "format": "date-time" },
+            "amount": { "type": "number" },
+            "status": { "type": "string", "enum": ["open", "closed"] }
+          }
+        }
+      },
+      "meta": {
+        "type": "object",
+        "properties": { "total": { "type": "number" } }
+      }
+    }
+  },
+
+  "projection": {
+    "rows": {
+      "title": "list[*].subject",
+      "day": "list[*].created_at",
+      "amount": "list[*].amount",
+      "status": "list[*].status"
+    },
+    "total": "meta.total"
+  },
+
+  "modelView": {
+    "var": "data",
+    "fields": ["title", "day", "amount", "status"],
+    "states": {
+      "days": {
+        "type": "string",
+        "default": "7",
+        "options": [
+          ["7", "近7天"],
+          ["30", "近30天"]
+        ]
+      },
+      "status": {
+        "type": "string",
+        "default": "open",
+        "options": [
+          ["open", "未处理"],
+          ["closed", "已关闭"]
+        ]
+      }
+    },
+    "defaults": { "rows": [], "total": 0 },
+    "refreshInterval": 30
+  },
+
+  "aliases": {
+    "subject": "title",
+    "name": "title",
+    "ticket_title": "title",
+    "caption": "title",
+    "created_at": "day",
+    "createdAt": "day",
+    "time": "day",
+    "date": "day",
+    "gmtCreate": "day",
+    "money": "amount",
+    "price": "amount",
+    "value": "amount",
+    "state": "status",
+    "ticket_status": "status"
+  }
+}
