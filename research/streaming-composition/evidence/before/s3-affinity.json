@@ -1,0 +1,38 @@
+{
+  "story": "S3 违规嵌套（关系校验）— 统一验证页 /verify，违规版 + 对照版",
+  "page": "http://localhost:3001/verify（下拉选「违规嵌套（关系校验）」→ 两个变体按钮）",
+  "collectedAt": "2026-12-27T18:49+08:00",
+  "violation": {
+    "program": "root = Stack([intro, loosePanel]) — loosePanel = ChartPanel(affinitydata...) 裸挂 Stack 下（allowedParents: [\"Card\"]）",
+    "panelRendered": false,
+    "sceneText": "违规嵌套：ChartPanel 裸挂在 root Stack 下（allowedParents: Card）（仅 intro 渲染）",
+    "errors": [
+      {
+        "t": 176693,
+        "source": "parser",
+        "code": "UNALLOWED_PARENT",
+        "message": "component \"ChartPanel\" is only allowed inside: Card — it was nested under \"Stack\" and removed",
+        "component": "ChartPanel",
+        "statementId": "loosePanel"
+      }
+    ],
+    "domOrder": [
+      { "t": 0, "target": "scene", "order": "" },
+      { "t": 316, "target": "scene", "order": "div(div(div))" },
+      { "t": 1580, "target": "scene", "order": "div(div|div(div))（loosePanel 到达）" },
+      { "t": 1876, "target": "scene", "order": "div(div(div))（流结束剪枝：面板消失）" }
+    ]
+  },
+  "compliant": {
+    "program": "root = Stack([wrapperCard]) — wrapperCard = Card([cardHead, nestedPanel])（ChartPanel 在 Card 内）",
+    "panelRendered": true,
+    "panelInsideCard": true,
+    "panelRect": { "w": 1198, "h": 137 },
+    "panelTitle": "结算漏斗（2026 Q4）",
+    "panelNote": "口径：访问详情页 → 加购 → 开始结算 → 支付成功",
+    "panelBars": 4,
+    "errors": []
+  },
+  "note": "错误 payload 经 enrichErrors 白名单拷贝后不含 parent/rule 字段（数值内嵌 message 文本）；原始 ValidationError（lang-core validation.ts L211-214）带 parent/rule，需机器可读时挂 onParseResult 读 parseResult.meta.errors。",
+  "conclusion": "关系层在统一验证页全链路生效：违规版面板被剔除 + 结构化 UNALLOWED_PARENT 进入探针错误通道与左侧错误面板（实时显示）；对照版零误报。BEFORE 基线（无约束=违规照常渲染）见 before-storybook-archive/s3-before-unconstrained.json。"
+}

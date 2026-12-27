@@ -7,6 +7,8 @@ import {
   useEffectiveAnimation,
   useExportChartData,
 } from "../hooks";
+import { ChartErrorBoundary } from "../shared/core/ChartErrorBoundary";
+import { ChartFallbackTable } from "../shared/core/ChartFallbackTable";
 import { ChartShell } from "../shared/core/ChartShell";
 import { DefaultLegend } from "../shared/core/DefaultLegend/DefaultLegend";
 import { useResolvedLegendKey } from "../shared/core/legend/LegendStoreProvider";
@@ -14,6 +16,8 @@ import { ChartTooltip } from "../shared/core/PortalTooltip/ChartTooltip";
 import { ChartWithStackedLegend } from "../shared/core/StackedLegend/ChartWithStackedLegend";
 import { CHART_CLASS_PREFIX } from "../utils/constants";
 import { toChartData } from "../utils/dataUtils";
+import { hasDrawablePieValues } from "../utils/pieDataGuard";
+import { resolvePieBoxAspectRatio } from "../utils/polarAspect";
 import { PieSlices } from "./parts/PieSlices";
 import type { PieChartData, PieChartProps } from "./types";
 
@@ -35,17 +39,66 @@ export function PieChart<T extends PieChartData>(props: PieChartProps<T>) {
   const { legend = true, legendVariant = "stacked", legendKey, width, height, className } = props;
   const externalLegendKey = useResolvedLegendKey(legendKey);
 
-  if (legend && legendVariant === "stacked" && externalLegendKey === undefined) {
+  // null data shows "No data available"; invalid data (no drawable value at
+  // all) and render failures fall back to the data table instead of a blank
+  // block. Both guards run before any hook-bearing impl mounts.
+  const data = toChartData(props.data);
+  const hasData = data.length > 0;
+  const tableFallback = hasData ? (
+    <ChartFallbackTable
+      data={data}
+      categoryKey={props.categoryKey}
+      reason="Chart could not be rendered — showing table"
+      className={className}
+      label="Pie chart data"
+    />
+  ) : null;
+  if (hasData && !hasDrawablePieValues(data, String(props.dataKey))) {
     return (
-      <ChartWithStackedLegend width={width} height={height} className={className}>
-        <PieChartImpl {...props} width={undefined} height={undefined} className={undefined} />
-      </ChartWithStackedLegend>
+      <ChartFallbackTable
+        data={data}
+        categoryKey={props.categoryKey}
+        reason="Non-numeric values — showing table"
+        className={className}
+        label="Pie chart data"
+      />
     );
   }
-  return <PieChartImpl {...props} />;
+
+  // The aspect contract lives on the OUTERMOST box: the stacked wrapper owns
+  // 1.5 ("circle + legend"); a heightless chart without it (legend off, or a
+  // remote legendKey) owns 1.0 (a pure circle). An explicit height wins and
+  // neither layer applies.
+  const boxAspectRatio = resolvePieBoxAspectRatio({
+    legend,
+    legendVariant,
+    hasRemoteLegendKey: externalLegendKey !== undefined,
+  });
+
+  if (legend && legendVariant === "stacked" && externalLegendKey === undefined) {
+    return (
+      <ChartErrorBoundary fallback={tableFallback}>
+        <ChartWithStackedLegend
+          width={width}
+          height={height}
+          className={className}
+          aspectRatio={hasData ? boxAspectRatio : undefined}
+        >
+          <PieChartImpl {...props} width={undefined} height={undefined} className={undefined} />
+        </ChartWithStackedLegend>
+      </ChartErrorBoundary>
+    );
+  }
+  return (
+    <ChartErrorBoundary fallback={tableFallback}>
+      <PieChartImpl {...props} boxAspectRatio={boxAspectRatio} />
+    </ChartErrorBoundary>
+  );
 }
 
-function PieChartImpl<T extends PieChartData>(props: PieChartProps<T>) {
+function PieChartImpl<T extends PieChartData>(
+  props: PieChartProps<T> & { boxAspectRatio?: number },
+) {
   const {
     data: rawData,
     categoryKey,
@@ -66,6 +119,7 @@ function PieChartImpl<T extends PieChartData>(props: PieChartProps<T>) {
     className,
     onClick,
     legendKey,
+    boxAspectRatio,
   } = props;
   // null data shows "No data available" instead of crashing.
   const data = toChartData(rawData);
@@ -87,6 +141,7 @@ function PieChartImpl<T extends PieChartData>(props: PieChartProps<T>) {
     width,
     fitLegendInHeight,
     legendKey,
+    boxAspectRatio,
   });
 
   const animate = useEffectiveAnimation(isAnimationActive);

@@ -60,8 +60,23 @@ export interface CallDef {
   lazy?: true;
 }
 
-/** "Card" -> its params; callDefs: "Sum" -> built-in CallDef, "Percent" -> library CallDef */
-export type ParamMap = Map<string, { params: ParamDef[] }> & {
+/**
+ * "Card" -> its params; callDefs: "Sum" -> built-in CallDef, "Percent" -> library CallDef.
+ *
+ * Component entries may also carry relationship-layer metadata
+ * (`allowedParents` / `allowedChildren`, copied from the library's JSON
+ * schema `$defs`): absent = the edge is unrestricted.
+ */
+export type ParamMap = Map<
+  string,
+  {
+    params: ParamDef[];
+    /** Components this one may be nested under; absent = unrestricted. */
+    allowedParents?: readonly string[];
+    /** Components this one accepts as children; absent = unrestricted. */
+    allowedChildren?: readonly string[];
+  }
+> & {
   callDefs?: Map<string, CallDef>;
 };
 
@@ -108,6 +123,10 @@ export function isElementNode(value: unknown): value is ElementNode {
 
 /**
  * Validation error codes for schema-related issues.
+ *
+ * `UNALLOWED_PARENT` / `UNALLOWED_CHILD` are the relationship layer: a
+ * parent→child edge that the components' `allowedParents`/`allowedChildren`
+ * metadata forbids. The offending child is pruned like a type-mismatch.
  */
 export type ValidationErrorCode =
   | "missing-required"
@@ -118,7 +137,9 @@ export type ValidationErrorCode =
   | "type-mismatch"
   | "unknown-function"
   | "query-cycle"
-  | "no-root";
+  | "no-root"
+  | "UNALLOWED_PARENT"
+  | "UNALLOWED_CHILD";
 
 /**
  * A prop validation error. Components with missing required props are
@@ -137,6 +158,10 @@ export interface ValidationError {
   statementId?: string;
   /** "warning" when the program still renders (e.g. the `no-root` fallback); absent means error. */
   severity?: "warning";
+  /** Parent component of a forbidden edge (UNALLOWED_PARENT / UNALLOWED_CHILD only). */
+  parent?: string;
+  /** The `allowedParents` / `allowedChildren` list the forbidden edge violated. */
+  rule?: readonly string[];
 }
 
 export interface MaterializeCtx {
@@ -163,7 +188,8 @@ export type OpenUIErrorSource = "parser" | "runtime" | "query" | "mutation";
  * Machine-readable error codes for the openui-lang pipeline.
  *
  * - Parser: "unknown-component", "missing-required", "null-required", "inline-reserved",
- *   "excess-args", "type-mismatch", "unknown-function", "no-root", "parse-exception", "parse-failed"
+ *   "excess-args", "type-mismatch", "unknown-function", "no-root", "UNALLOWED_PARENT",
+ *   "UNALLOWED_CHILD", "parse-exception", "parse-failed"
  * - Runtime: "runtime-error" (prop evaluation), "render-error" (React render)
  * - Query/Mutation: "tool-not-found", "tool-error", "mcp-error"
  */

@@ -9,7 +9,7 @@
 
 ## 2. 基于 openui 的功能扩展总览
 
-在 openui 官方能力（OpenUI Lang 语言 + 解析器 + 官方提示词管线 + React 运行时）之上，本项目扩展了四块能力：
+在 openui 官方能力（OpenUI Lang 语言 + 解析器 + 官方提示词管线 + React 运行时）之上，本项目扩展了五块能力：
 
 | # | 扩展 | 内容 | 落点 |
 | --- | --- | --- | --- |
@@ -17,6 +17,7 @@
 | 2 | **demo 双内置演化场景** | 工单看板（`list_tickets`，数据每 5s 演化）与企业营收 BI（`list_revenue`，多图表大屏）：草稿生成（MOCK 或真实 LLM）→ 契约管线（剥离/修复/校验）→ ★收藏固化（版本 + 投影指纹闸门）→ 独立大屏 `/published/[id]` 30s 轮询动态刷新 | `demo/backend`、`demo/frontend` |
 | 3 | **通用模拟数据自动识别体系** | 人工补充模拟数据后**系统自动识别**：场景注册表改为每请求扫描 `demo/frontend/contracts/*.contract.json`；`GET /api/scenarios` 发现接口；后台通用 mock 端点 `GET /api/v1/mock/<tool>`（读 `demo/backend/mock-data/<tool>.json` 静态或 `.mjs` 动态，mtime 缓存热更新）；无手写模板场景由 `generateGenericDashboard` 按契约 modelView 合成模板化看板；内置 inventory（库存）示例场景作为范本 | `demo/frontend/src/lib/contract-registry.ts`、`demo/backend/server.mjs`、`demo/frontend/src/lib/mock-llm.ts`、`demo/frontend/contracts/`、`demo/backend/mock-data/` |
 | 4 | **e2e 验证体系** | `node demo/e2e.mjs` 端到端全链路（零第三方依赖、headless）：后端形状/过滤/时变 → 前端生成（SSE 断言 fullDsl）→ 固化闸门（正/负例）→ 适配器经计数代理真实命中后端 → 冷启动冒烟 →（本次新增 G 组）模拟数据自动识别全链路含 mock 文件热更新；报告追加 `demo/e2e-report.md` | `demo/e2e.mjs`、`demo/e2e-report.md`、`demo/backend/test.mjs` |
+| 5 | **流式组合与自适应布局（streaming-composition Wave 1）** | ①组件亲和性关系层：`defineComponent` 新增 `allowedParents`/`allowedChildren` 可选元数据（缺省允许，A2UI 同款），解析侧逐边校验、违规剔除并产出 `UNALLOWED_PARENT`/`UNALLOWED_CHILD` 结构化错误码，prompt 序列化 `### Composition` 小节（仅声明约束时出现）；②图表容器契约：饼图 aspect 预留（内联图例 1.5 / 远程或禁用 1.0、高度档位 [240,640]、0 宽种子 400、失败回表）+ BarChart 密度降级（类目 >18 / 系列 >6 / 柱 >24 自动转表格并说明理由）；③统一验证页 `/verify` 承载全部场景验证（见 §6.1） | `packages/lang-core/src/parser/`、`packages/react-lang/src/library.ts`、`packages/react-ui/src/components/Charts/`、`demo/frontend/src/components/verify/`、`demo/backend/mock-data/` |
 
 ## 3. 设计文档索引
 
@@ -27,6 +28,8 @@
 | `demo/backend/README.md` | demo 后端（工单/营收演化端点 + 通用 mock 端点）启动与接口说明 |
 | `demo/frontend/README.md` | demo 前台启动、场景切换、收藏固化与大屏验证指引 |
 | `demo/e2e-report.md` | e2e 各轮验证报告（追加式；含人工验证清单与断言明细） |
+| `research/streaming-composition/08-final-report.md` | 流式组合与自适应布局终稿（亲和性四层模型 + 尺寸责任链 + 双模式 + 模板层，Wave 1 的实施依据） |
+| `research/streaming-composition/09-implementation-wave1.md` | Wave 1 实施日志（改动清单、验证结果、遗留项与 Wave 2 建议） |
 
 ## 4. 修改纪律（醒目规则）
 
@@ -88,6 +91,17 @@ pnpm --dir demo/frontend dev              # 终端 2：前台（默认 http://lo
 
 - 「营收场景人工验证清单」（场景入口/生成/画布/固化/大屏/周期刷新/筛选联动）；
 - 「模拟数据自动识别人工验证清单」（内置范本/库存生成/固化与大屏/mock 数据热更新/人工补充新场景）。
+
+### 6.1 统一验证页 /verify —— 新增验证点遵守的原则
+
+> 所有场景验证共用同一个大页面：`http://localhost:3000/verify`（左 LUI 场景选择 + 右画布，与主页面同款渲染链路）。新增验证点时遵守：
+
+1. **不另建平行 demo**：不用 Storybook/独立测试页承载验证场景，全部收敛到 /verify（后续 Demo 5/6/7/9 落地时同样挂进此页）。
+2. **场景用下拉框区分并分组**：「数据场景（既有）」（GET /api/scenarios 实时发现，原样接入，**老场景永不删除**）+「布局验证场景（新增）」；新验证点 = 在 `demo/frontend/src/components/verify/VerifyClient.tsx` 的 `LAYOUT_SCENARIOS` 数组加一项（占位场景先以禁用态出现）。
+3. **场景命名 ≤10 字**（含括号）：简短主名 +（验证功能点），如「柱饼同行（留白治理）」；既有数据场景保持原名不加备注。
+4. **场景数据必须关联后台**：布局验证场景的数据放 `demo/backend/mock-data/<tool>.json`（通用端点 `/api/v1/mock/<tool>` 直接服务，无需契约），前端不硬编码数据；验证程序用官方 Query 数据层语句绑定，不写平行组件集。
+5. **断言从探针读数**：`window.__probe`（resizeLog / domOrder / errors），探针只观测不干预。
+6. **BEFORE/AFTER 证据**：图表/渲染行为类改动必须在改代码前先采 BEFORE（仓库无 git 基线可回退），证据与数值落 `research/streaming-composition/evidence/`。
 
 ## 7. 模拟数据体系（核心章节：人工补充数据即新场景）
 
@@ -167,5 +181,7 @@ pnpm --dir demo/frontend dev              # 终端 2：前台（默认 http://lo
 
 | 日期 | 内容 | 主要落点 |
 | --- | --- | --- |
+| 2026-12-27 | 主页面体验修复（chat-ux）：①"卡住没动静"定性——MOCK 全链路 ~0.5s 健康，真凶为 `/api/chat` 的 `openAICall` 非流式聚合（`stream:false`：glm-5.3 看板任务直连实测 92.5s/2.3 万字符，叠加契约提示词两轮均 120s 触顶超时 RUN_ERROR），画布新增"生成中…已等待 N 秒"状态条（`useThread isRunning` 驱动）；②核实前端画布为流式渲染（模板 root 先行 + Playwright 实测 MOCK 画布 DOM 10→141 渐进增长），真实 LLM 观感受非流式聚合拖累——根治（`stream:true` 透传）待决策；③修复场景 tab 被覆盖布局 bug：ThreadHeader 三列网格中央标题列（自动命名长标题，max-width 360px）把 start 列压到 6px 致 tab 被盖（elementFromPoint 命中标题而非按钮），`showChatTitle={false}` 官方 prop 修复，修复后相交面积 7149px²→0 | `demo/frontend/src/components/DraftCanvas.tsx`、`demo/frontend/src/components/HomeClient.tsx`、`demo/frontend/src/app/globals.css`、`demo/frontend/README.md`、`research/streaming-composition/evidence/chat-ux-fix/` |
+| 2026-12-27 | streaming-composition Wave 1 落地：①lang-core 关系层亲和校验（allowedParents/allowedChildren 元数据 + 逐边校验 + UNALLOWED_PARENT/UNALLOWED_CHILD 错误码 + prompt Composition 序列化，新增 16 用例、全量 514 全绿）；②react-ui 图表容器契约（饼图 aspect 1.5/1.0 + 高度档位 + 0 宽种子 + 失败回表、BarChart 密度降级转表格，新增 30 用例）；③react-lang defineComponent 类型放宽；④demo/frontend 切工作区 link: 栈并新增统一验证页 /verify（场景下拉框、老场景共存、Query 数据绑定、探针）；⑤demo/backend 新增 3 个布局验证 mock 文件；四层阶梯全绿 + BEFORE/AFTER 证据 | `packages/lang-core/src/parser/`、`packages/react-lang/src/library.ts`、`packages/react-ui/src/components/Charts/`、`demo/frontend/`、`demo/backend/mock-data/`、`research/streaming-composition/` |
 | 2026-12-27 | 模型接入改为 `demo/frontend/.env` 文件配置（Next.js 自动加载，dev 运行中修改即时生效），撤销「不创建 .env」硬性边界，提供 `.env.example` 模板，并以 DSH hw-gateway（glm-5.3，OpenAI 兼容协议）实配验证全链路 | `demo/frontend/.env`、`demo/frontend/.env.example`、`AGENTS.md`、`demo/frontend/README.md` |
 

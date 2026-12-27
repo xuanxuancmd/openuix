@@ -13,6 +13,7 @@ import type { TooltipItem } from "../../shared/core/PortalTooltip/ChartTooltip";
 import type { ChartData } from "../../types";
 import { buildContainerStyle } from "../../utils/buildContainerStyle";
 import { MISSING_VALUE_LABEL } from "../../utils/chartValue";
+import { ASPECT_HEIGHT_MAX, ASPECT_HEIGHT_MIN, POLAR_SEED_SIZE } from "../../utils/polarAspect";
 import { formatPercentage } from "../../utils/polarUtils";
 import { useCategoricalChartData } from "../core/useCategoricalChartData";
 import { useChartShell } from "../core/useChartShell";
@@ -33,6 +34,13 @@ export interface UseCategoricalChartOrchestratorParams<T extends ChartData> {
   width?: number | string;
   fitLegendInHeight?: boolean;
   legendKey?: string;
+  /**
+   * Preferred width:height for the chart's own box when `height` is unset
+   * and the chart renders without a wrapping stacked legend (pure circle:
+   * legend off or remote). An explicit `height` always wins, and the empty
+   * state keeps its compact legacy box.
+   */
+  boxAspectRatio?: number;
 }
 
 export function useCategoricalChartOrchestrator<T extends ChartData>({
@@ -50,6 +58,7 @@ export function useCategoricalChartOrchestrator<T extends ChartData>({
   width,
   fitLegendInHeight,
   legendKey,
+  boxAspectRatio,
 }: UseCategoricalChartOrchestratorParams<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
@@ -84,8 +93,10 @@ export function useCategoricalChartOrchestrator<T extends ChartData>({
 
   // Dimensions
   const legendDeduction = showLegend && shouldFitLegend ? legendHeight : 0;
-  const availableHeight = (containerHeight || 300) - legendDeduction;
-  const availableWidth = containerWidth || 300;
+  // POLAR_SEED_SIZE (not the former 300) keeps a not-yet-measured container
+  // from collapsing the circle to the min clamp (the a2ui 0-width fallback).
+  const availableHeight = (containerHeight || POLAR_SEED_SIZE) - legendDeduction;
+  const availableWidth = containerWidth || POLAR_SEED_SIZE;
 
   const chartSize = Math.max(
     minChartSize,
@@ -194,9 +205,23 @@ export function useCategoricalChartOrchestrator<T extends ChartData>({
   }, [hoveredIndex, visibleSlices, format, visibleTotal]);
 
   // Container style
+  // The aspect contract: heightless pure-circle boxes reserve their slot by
+  // width × boxAspectRatio instead of self-sizing to the square svg, and
+  // center the (size-clamped) circle vertically inside it. min/max-height
+  // clamp the derived height into the 240–640 band. Skipped for an explicit
+  // height and for the empty state (which keeps the compact legacy box).
+  const aspectStyle = useMemo<Record<string, string | number | undefined> | undefined>(() => {
+    if (height !== undefined || boxAspectRatio === undefined || isEmpty) return undefined;
+    return {
+      aspectRatio: String(boxAspectRatio),
+      minHeight: ASPECT_HEIGHT_MIN,
+      maxHeight: ASPECT_HEIGHT_MAX,
+      justifyContent: "center",
+    };
+  }, [height, boxAspectRatio, isEmpty]);
   const containerStyle = useMemo(
-    () => buildContainerStyle(chartStyle, width, height),
-    [chartStyle, width, height],
+    () => ({ ...buildContainerStyle(chartStyle, width, height), ...aspectStyle }),
+    [chartStyle, width, height, aspectStyle],
   );
 
   return {

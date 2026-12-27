@@ -1,0 +1,52 @@
+{
+  "story": "S1 streamed — Stack([barCard, pieCard], row)",
+  "iframeUrl": "http://127.0.0.1:6006/iframe.html?id=dev-streaming-composition-s1-half-width-bar-pie--streamed-row&viewMode=story",
+  "collectedAt": "2026-12-27T18:18+08:00",
+  "viewport": "1400x900 (scene fixed at 1200px)",
+  "program": "12 statements, interval 300ms, statement order: root → barCard(header/chart/labels/series) → pieCard(header/chart/labels/values)",
+  "cards": [
+    { "index": 0, "role": "barCard", "x": 0, "y": 38, "w": 591, "h": 431, "aspect": 1.371 },
+    { "index": 1, "role": "pieCard", "x": 609, "y": 38, "w": 591, "h": 431, "aspect": 1.371 }
+  ],
+  "chartContainers": [
+    { "cls": "openui-bar-chart-container", "x": 1, "y": 107, "w": 589, "h": 361, "aspect": 1.633 },
+    { "cls": "openui-pie-chart-container", "x": 610, "y": 113, "w": 285, "h": 285, "aspect": 1.0 }
+  ],
+  "pieWhitespaceInsideCard": {
+    "cardWidth": 591,
+    "pieContainerWidth": 285,
+    "unusedHorizontal": 306,
+    "note": "pie self-sizes to a square (clamp 150-500 on min(containerWidth, containerHeight)); the 1:1.5 'pie+legend' slot reservation does not exist yet"
+  },
+  "resizeLog": {
+    "totalEntries": 18,
+    "barChartContainer": [
+      { "t": 1852, "w": 1198.39, "h": 346, "meaning": "barChart statement completed — Stack has one child, bar takes FULL width" },
+      { "t": 2124, "w": 1198.39, "h": 361, "meaning": "legend item arrival, height-only change at full width" },
+      { "t": 2406, "w": 589.39, "h": 361, "meaning": "pieCard statement completed — flex squeeze to half width (the Demo 6 'before' jump)" }
+    ],
+    "pieChartContainer": [
+      { "t": 3620, "w": 589.39, "h": 300 },
+      { "t": 3620, "w": 300, "h": 300, "tag": "svg-wrapper" },
+      { "t": 3634, "w": 284.69, "h": 300 },
+      { "t": 3645, "w": 284.69, "h": 284.69 },
+      { "t": 3645, "w": 284.69, "h": 284.69, "tag": "svg-wrapper" }
+    ],
+    "otherTags": ["div x4", "svg x5", "div x1"]
+  },
+  "domOrder": {
+    "entryCount": 15,
+    "stackChildrenTarget": "scene>0>0>0>0",
+    "sequenceAtStack": [
+      ["barCard(empty)"],
+      ["barCard(header)"],
+      ["barCard(header+barChart)"],
+      ["barCard(full)", "pieCard(empty)"],
+      ["barCard(full)", "pieCard(header)"],
+      ["barCard(full)", "pieCard(header+pieChart column-legend)"],
+      ["barCard(full)", "pieCard(header+pieChart row-legend)"]
+    ],
+    "conclusion": "append-only arrival, zero reordering of earlier children; pie card's ChartWithStackedLegend switched --column to --row at t=3634 (responsive legend)"
+  },
+  "errors": []
+}

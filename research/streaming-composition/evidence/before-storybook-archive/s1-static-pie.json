@@ -1,0 +1,30 @@
+{
+  "story": "S1 static React — PieChart (legend stacked) directly in a 50%-width container",
+  "iframeUrl": "http://127.0.0.1:6006/iframe.html?id=dev-streaming-composition-s1-half-width-bar-pie--static-pie-in-half-width&viewMode=story",
+  "collectedAt": "2026-12-27T18:19+08:00",
+  "viewport": "1400x900 (scene fixed at 1200px; slot = 50% = 600px)",
+  "note": "Card width='full' (matches the genui-lib Card, which passes width='full'); an earlier run with the default width='standard' measured the card at only 480px — the default Card width caps at 480px, itself a sizing surprise worth noting.",
+  "measurements": {
+    "slotWrapper": { "w": 600, "h": 426, "aspect": 1.408 },
+    "card": { "x": 0, "y": 0, "w": 600, "h": 426, "aspect": 1.408 },
+    "chartWithLegend": { "x": 25, "y": 105, "w": 550, "h": 296, "aspect": 1.859 },
+    "pieContainer": { "x": 25, "y": 121, "w": 265, "h": 265, "aspect": 1.0 },
+    "legend": { "x": 310, "y": 105, "w": 265, "h": 296, "aspect": 0.896 }
+  },
+  "interpretation": [
+    "The pie chart is a 265x265 SQUARE (aspect 1.0) — the self-sizing clamp at work; the Demo 4 target aspect for the whole pie card slot is 1.5 (with a 'pie + legend' reservation), so the geometry is driven by the square pie, not by a slot contract.",
+    "The card's 426px height = 105px header + 296px chart area (the pie chart area defaults to ~300 tall, vertically centering the 265px square pie) — height is an accident of the chart's internal sizing, not a slot decision.",
+    "Demo 4 'BEFORE' contrast: card aspect 1.408 today only because the legend column happens to fill the width; nothing reserves a 1:1.5 'pie + legend' box, and with fewer/shorter legend labels the same slot leaves large whitespace (see the streamed variant, where the legend switches to row mode and the square pie leaves ~306px unused width in its 591px card)."
+  ],
+  "resizeLog": [
+    { "t": 14, "tag": "div(scene)", "w": 1200, "h": 430.1 },
+    { "t": 14, "tag": "openui-pie-chart-container", "w": 265.2, "h": 300 },
+    { "t": 14, "tag": "openui-pie-chart-svg-wrapper", "w": 300, "h": 300 },
+    { "t": 14, "tag": "svg", "w": 300, "h": 300 },
+    { "t": 32, "tag": "div(scene)", "w": 1200, "h": 426.1 },
+    { "t": 32, "tag": "openui-pie-chart-container", "w": 265.2, "h": 265.2 },
+    { "t": 32, "tag": "openui-pie-chart-svg-wrapper", "w": 265.2, "h": 265.2 },
+    { "t": 32, "tag": "svg", "w": 265.2, "h": 265.2 }
+  ],
+  "errors": []
+}

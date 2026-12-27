@@ -1,0 +1,11 @@
+{
+  "_comment": "S3 布局验证场景（亲和性违规）数据：ChartPanel 测试组件的标题/说明与漏斗步骤。服务于 GET /api/v1/mock/list_layout_affinity。",
+  "title": "结算漏斗（2026 Q4）",
+  "note": "口径：访问详情页 → 加购 → 开始结算 → 支付成功",
+  "steps": [
+    { "name": "访问详情页", "value": 100 },
+    { "name": "加入购物车", "value": 43 },
+    { "name": "开始结算", "value": 26 },
+    { "name": "支付成功", "value": 17 }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "story": "S1 柱饼同行（留白治理）— 统一验证页 /verify",
+  "page": "http://localhost:3001/verify（下拉选「柱饼同行（留白治理）」→ ▶ 播放程序）",
+  "collectedAt": "2026-12-27T18:48+08:00",
+  "viewport": "1400x900（画布场景固定 1200px）",
+  "program": "9 条语句（root=Stack([barCard,pieCard],\"row\",\"l\") + Query(list_layout_bar_pie) + barCard 家族 + pieCard 家族），300ms/条，Query 绑定 GET /api/v1/mock/list_layout_bar_pie",
+  "measurements": {
+    "barCard": { "w": 591, "h": 431, "aspect": 1.371 },
+    "pieCard": { "w": 591, "h": 431, "aspect": 1.371 },
+    "pieCard_chartWithLegend": { "w": 589, "h": 296, "aspect": 1.991 },
+    "pieContainer": { "w": 285, "h": 285, "aspect": 1.0 },
+    "legend": { "w": 285, "h": 296, "aspect": 0.962 },
+    "barChartContainer": { "w": 589, "h": 361 }
+  },
+  "resizeLog": {
+    "total": 16,
+    "barChartContainer": [
+      { "t": 3227, "w": 589.4, "h": 361, "meaning": "Query 绑定：柱图收流后数据到达一次成型于半宽（1 次 resize；对照：内联数据版见 before-storybook-archive，满宽 1198→挤半宽 589 共 2 次宽度变化）" }
+    ],
+    "pieChart": [
+      { "t": 3062, "tag": "openui-skeleton-pie-chart-container", "w": 200, "h": 200, "meaning": "Query 加载期骨架" },
+      { "t": 3227, "tag": "openui-skeleton-pie-chart-container", "w": 0, "h": 0 },
+      { "t": 3227, "tag": "openui-pie-chart-container", "w": 284.7, "h": 300 },
+      { "t": 3227, "tag": "openui-pie-chart-svg-wrapper", "w": 300, "h": 300 },
+      { "t": 3270, "tag": "openui-pie-chart-container", "w": 284.7, "h": 284.7 },
+      { "t": 3270, "tag": "openui-pie-chart-svg-wrapper", "w": 284.7, "h": 284.7, "meaning": "方形自撑落定" }
+    ],
+    "sceneDiv": [
+      { "t": 4, "w": 1200, "h": 0 },
+      { "t": 909, "w": 1200, "h": 1.6 },
+      { "t": 1220, "w": 1200, "h": 58.1 },
+      { "t": 3062, "w": 1200, "h": 294.1 },
+      { "t": 3227, "w": 1200, "h": 431.1, "meaning": "场景高度随语句到达渐进增长（0→58→294→431）" }
+    ]
+  },
+  "domOrder": { "total": 24, "conclusion": "卡级子节点随语句纯追加，无重排" },
+  "errors": [],
+  "interpretation": [
+    "饼图容器 285×285 正方形（aspect 1.0）——与 Storybook 时代内联数据版完全一致：方形自撑是组件行为，与数据来源无关。",
+    "591px 半宽卡内：pie 285 + legend 285 + 间距 ≈ 填满；但饼自身的方形约束没有任何槽位契约（Demo 4 目标 1:1.5 预留未实现）。",
+    "Query 绑定下的 BEFORE 新知：柱图仅 1 次 resize（数据到达即半宽成型），满宽→挤半宽的跳动只在'内联数据流式'出现（见 archive）；卡级 50/50 均分两种模式下一致。",
+    "饼图 resize 序列含骨架（200×200→0×0）与方形落定（300→284.7）多次抖动，settle 前 resize 调用共 6 次。"
+  ]
+}

@@ -786,6 +786,25 @@ function compileParams(def: JSONSchemaDef, defs: DataDefs): ParamDef[] {
   });
 }
 
+/**
+ * Relationship-layer metadata on a component $def (beside `properties`, never
+ * inside it). `defineComponent` declares it and `library.toJSONSchema()`
+ * writes it. Absent or not a string array = unrestricted; an explicit `[]`
+ * forbids every parent/child.
+ */
+function affinityOf(
+  def: JSONSchemaDef,
+): { allowedParents?: readonly string[]; allowedChildren?: readonly string[] } {
+  const list = (value: unknown): readonly string[] | undefined =>
+    Array.isArray(value) && value.every((v) => typeof v === "string") ? value : undefined;
+  const allowedParents = list(def.allowedParents);
+  const allowedChildren = list(def.allowedChildren);
+  return {
+    ...(allowedParents && { allowedParents }),
+    ...(allowedChildren && { allowedChildren }),
+  };
+}
+
 export function compileSchema(schema: LibraryJSONSchema): ParamMap {
   const map: ParamMap = new Map();
   const components = schema.properties && new Set(Object.keys(schema.properties));
@@ -803,7 +822,7 @@ export function compileSchema(schema: LibraryJSONSchema): ParamMap {
   for (const [name, def] of Object.entries(schema.$defs ?? {})) {
     // Skip non-component defs, e.g. zod's hoisted recursive schemas (__schema0).
     if (components ? !components.has(name) : defs.has(`#/$defs/${name}`)) continue;
-    map.set(name, { params: compileParams(def, defs) });
+    map.set(name, { params: compileParams(def, defs), ...affinityOf(def) });
   }
   // The call registry: the built-ins plus the library's functions and actions
   map.callDefs = new Map(BUILTIN_CALLS);

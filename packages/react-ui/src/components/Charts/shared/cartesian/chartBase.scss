@@ -104,6 +104,21 @@
   }
 }
 
+// The table a chart degrades to instead of drawing (ChartFallbackTable):
+// over its density limits, with nothing drawable, or when its render threw.
+// The reason line shares the empty state's muted typography.
+.#{brand.$prefix}-chart-fallback {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: cssUtils.$space-s;
+
+  &-reason {
+    @include cssUtils.typography(body, default);
+    color: cssUtils.$text-neutral-secondary;
+  }
+}
+
 // Fit/condensed-mode axis labels — standalone HTML divs the CartesianChartLayout
 // renders around the chart (y top-left, x bottom-centered), mirroring react-ui's
 // *Condensed charts. Prefix-independent (shared by bar/line/area fit mode), so

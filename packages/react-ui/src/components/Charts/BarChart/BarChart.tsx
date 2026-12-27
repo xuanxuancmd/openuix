@@ -13,6 +13,8 @@ import {
 import { ClipDefs } from "../shared/cartesian/ClipDefs";
 import { CartesianXAxis } from "../shared/cartesian/axes/CartesianXAxis";
 import { CartesianChartLayout } from "../shared/cartesian/layouts/CartesianChartLayout";
+import { ChartFallbackTable } from "../shared/core/ChartFallbackTable";
+import { evaluateChartDensity } from "../utils/density";
 import { findBandIndex } from "../utils/mouseUtils";
 import { BarSeries } from "./parts/BarSeries";
 import { Crosshair } from "./parts/Crosshair";
@@ -39,6 +41,26 @@ export function BarChart<T extends BarChartData>(props: BarChartProps<T>) {
       >
         <span className={`${CHART_CLASS_PREFIX}-chart-empty-text`}>No data available</span>
       </div>
+    );
+  }
+  // Density guard (AVA's hard-render limits: > 18 categories, > 6 series,
+  // > 24 bars): past them the bars squeeze toward unreadability, so the chart
+  // degrades to its data table with the reason shown. Covers both
+  // orientations and the condensed (genui) wrapper — every path enters here.
+  const density = evaluateChartDensity({
+    data: props.data,
+    categoryKey: String(props.categoryKey),
+    stacked: props.variant === "stacked",
+  });
+  if (density) {
+    return (
+      <ChartFallbackTable
+        data={props.data}
+        categoryKey={props.categoryKey}
+        reason={density.reason}
+        className={props.className}
+        label="Bar chart data"
+      />
     );
   }
   if (props.orientation === "horizontal") {

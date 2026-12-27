@@ -50,8 +50,39 @@ export interface DraftCanvasProps {
   scenarios: ScenarioInfo[];
 }
 
+/**
+ * 生成中状态条（问题 A 修复）：由线程流式状态（useThread isRunning）驱动。
+ *
+ * /api/chat 的真实 LLM 模式先在服务端等模型完整输出（OPENAI 兼容接口非流式调用，
+ * 单轮可达约 1~2 分钟）才开始向浏览器发首字节 —— 等待期间画布毫无反馈，用户
+ * 以为"卡住"。此状态条挂在画布头部与渲染区之间，给出"生成中 + 已等待秒数"的
+ * 持续反馈；MOCK 模式因几乎瞬时生成，只短暂闪现。
+ */
+function GeneratingStatus({ active }: { active: boolean }) {
+  const [seconds, setSeconds] = useState(0);
+
+  // 每次进入生成态从 0 重新计时；离开时卸掉定时器（不积累句柄）
+  useEffect(() => {
+    if (!active) return;
+    setSeconds(0);
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1_000);
+    return () => clearInterval(timer);
+  }, [active]);
+
+  if (!active) return null;
+  return (
+    <div className="demo-canvas-pane__generating" role="status" aria-live="polite">
+      <span className="demo-canvas-pane__generating-dot" aria-hidden />
+      生成中…已等待 {seconds} 秒（等待模型响应，完成后画布逐语句生长）
+    </div>
+  );
+}
+
 export function DraftCanvas({ scenarios }: DraftCanvasProps) {
   const messages = useThread((s) => s.messages);
+  // 问题 A：等待期间画布侧的"生成中"反馈（真实网关实测：看板任务单轮可超 120s 触发超时，
+  // 期间 /api/chat 不发任何首字节）
+  const isRunning = useThread((s) => s.isRunning);
 
   const dsl = useMemo(() => extractLatestDsl(messages), [messages]);
   // 场景路由：按草稿里 Query 的工具名在发现列表中定位（摘要角标 / 固化指纹同源）
@@ -150,6 +181,8 @@ export function DraftCanvas({ scenarios }: DraftCanvasProps) {
           </span>
         )}
       </header>
+
+      <GeneratingStatus active={isRunning} />
 
       <div className="demo-canvas-pane__render">
         {dsl ? (

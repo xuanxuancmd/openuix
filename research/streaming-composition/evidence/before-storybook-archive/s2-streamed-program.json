@@ -1,0 +1,24 @@
+{
+  "story": "S2 streamed — 30-category BarChart program",
+  "iframeUrl": "http://127.0.0.1:6006/iframe.html?id=dev-streaming-composition-s2-30-category-bar-chart--streamed-program&viewMode=story",
+  "collectedAt": "2026-12-27T18:20+08:00",
+  "viewport": "1400x900 (scene fixed at 1200px)",
+  "program": "7 statements (root/denseCard/denseHeader/denseBar/cityLabels/citySeries), interval 300ms",
+  "measurements": {
+    "card": { "w": 1200, "h": 431, "aspect": 2.784 },
+    "barChartContainer": { "w": 1198, "h": 361, "aspect": 3.32 },
+    "svg": { "attrW": 1198.39, "attrH": 296 }
+  },
+  "densityBehavior": {
+    "barRectCount": "31 rects (30 category bars + axis line rect)",
+    "visibleXTicks": 15,
+    "tickSampling": "every other label shown (Houston, Philadelphia, San Diego, ... ) — 30 labels do not fit, so half are skipped",
+    "tableFallback": false,
+    "tooManyReasonText": false,
+    "consoleErrors": []
+  },
+  "conclusion": "BEFORE: no density guard — 30 categories render as squeezed bars (fit/condensed mode), no fallback table, no reason text, no console errors. The Demo 2 target (categories > 18 -> table + reason) does not exist yet.",
+  "domOrderCount": 8,
+  "resizeLog": { "total": 9, "tags": ["div", "openui-bar-chart-container", "svg"] },
+  "errors": []
+}

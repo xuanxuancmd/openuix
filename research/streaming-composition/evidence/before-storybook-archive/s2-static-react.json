@@ -1,0 +1,23 @@
+{
+  "story": "S2 static React — BarChartCondensed with 30 categories",
+  "iframeUrl": "http://127.0.0.1:6006/iframe.html?id=dev-streaming-composition-s2-30-category-bar-chart--static-react&viewMode=story",
+  "collectedAt": "2026-12-27T18:21+08:00",
+  "viewport": "1400x900 (scene fixed at 1200px)",
+  "measurements": {
+    "wrapper": { "w": 1200, "h": 323, "aspect": 3.715 },
+    "barChartContainer": { "w": 1200, "h": 323, "aspect": 3.715 }
+  },
+  "densityBehavior": {
+    "visibleXTicks": 15,
+    "tickSampling": "every other label skipped (Houston, Philadelphia, San Diego, San Jose, ...)",
+    "tableFallback": false,
+    "consoleErrors": []
+  },
+  "conclusion": "Same BEFORE behavior as the streamed variant: 30 categories render as a fit-mode bar chart, no density downgrade, no errors.",
+  "resizeLog": [
+    { "t": 54, "tag": "div", "w": 1200, "h": 323 },
+    { "t": 54, "tag": "openui-bar-chart-container", "w": 1200, "h": 323 },
+    { "t": 54, "tag": "svg", "w": 1200, "h": 296 }
+  ],
+  "errors": []
+}

@@ -1,0 +1,22 @@
+{
+  "story": "S2 30类目（密度降级）— 统一验证页 /verify",
+  "page": "http://localhost:3001/verify（下拉选「30类目（密度降级）」→ ▶ 播放程序）",
+  "collectedAt": "2026-12-27T18:49+08:00",
+  "program": "6 条语句（root + Query(list_layout_density) + denseCard 家族），300ms/条，数据 30 城市",
+  "measurements": {
+    "barChartContainer": { "w": 1198, "h": 361, "aspect": 3.32 }
+  },
+  "densityBehavior": {
+    "visibleXTicks": 15,
+    "tickSampling": "30 个城市隔一显示（上海、深圳、杭州、武汉、南京、重庆…）",
+    "tableFallback": false,
+    "tooManyReasonText": false,
+    "consoleErrors": []
+  },
+  "resizeLog": {
+    "total": 7,
+    "barChartContainer": [{ "t": 2305, "w": 1198.4, "h": 361 }]
+  },
+  "errors": [],
+  "conclusion": "BEFORE：无密度守卫——30 类目照常挤成柱（fit 模式），无表格回退、无理由文本、无错误。Demo 2 目标态（类目 >18 → 表格 + 理由）不存在。与 Storybook 时代测量一致（见 archive）。"
+}

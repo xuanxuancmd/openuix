@@ -71,8 +71,15 @@ export function HomeClient({ initialScenarios }: HomeClientProps) {
         starterVariant="short"
         starters={starters}
       >
-        {/* 对话区头部：场景入口（契约自动发现；切换 starters 组 + /api/chat 的 scenario 参数） */}
-        <AgentInterface.ThreadHeader start={<ScenarioSwitcher initial={initialScenarios} />} />
+        {/* 对话区头部：场景入口（契约自动发现；切换 starters 组 + /api/chat 的 scenario 参数）。
+            showChatTitle=false：ThreadHeader 是 1fr/auto/1fr 三列网格，左列（本 demo 的
+            场景 tab 行，约 234px）与中央标题列（自动命名的长标题，上限 360px）在 420px
+            的对话列内必然争抢轨道 —— 中央列把左列压到 6px，tab 溢出到标题下方被其盖住
+            （问题 C）。关闭标题后中央列为空，tab 不再被任何内容绘制覆盖。 */}
+        <AgentInterface.ThreadHeader
+          start={<ScenarioSwitcher initial={initialScenarios} />}
+          showChatTitle={false}
+        />
         {/* 右侧画布：Workspace 槽（Mode C）替换默认 artifact 轨道 */}
         <AgentInterface.Workspace>
           <DraftCanvas scenarios={initialScenarios} />

@@ -149,7 +149,14 @@ export type ValidationIssue =
   | { code: "excess-args"; declared: number; got: number }
   | { code: "unknown-function" }
   | { code: "query-cycle"; cycle: string[] }
-  | { code: "no-root"; reason: "missing" | "not-component" | "fallback" };
+  | { code: "no-root"; reason: "missing" | "not-component" | "fallback" }
+  | { code: "UNALLOWED_PARENT"; parent: string; rule: readonly string[] }
+  | { code: "UNALLOWED_CHILD"; parent: string; rule: readonly string[] };
+
+/** Join a constraint list for a message; an explicit empty list allows nothing. */
+function ruleList(rule: readonly string[]): string {
+  return rule.length ? rule.join(", ") : "(none)";
+}
 
 function validationMessage(component: string, path: string, issue: ValidationIssue): string {
   switch (issue.code) {
@@ -177,6 +184,10 @@ function validationMessage(component: string, path: string, issue: ValidationIss
       return component
         ? `No root statement, and no statement calls the root component ${component}`
         : "No root statement";
+    case "UNALLOWED_PARENT":
+      return `component "${component}" is only allowed inside: ${ruleList(issue.rule)} — it was nested under "${issue.parent}" and removed`;
+    case "UNALLOWED_CHILD":
+      return `component "${issue.parent}" only allows children: ${ruleList(issue.rule)} — "${component}" was removed`;
   }
 }
 
@@ -186,15 +197,21 @@ export function pushValidationIssue(
   component: string,
   path: string,
   issue: ValidationIssue,
+  /** Statement the error names — the component's own for edge violations; defaults to the one being materialized. */
+  statementId?: string,
 ): void {
   ctx.errors.push({
     code: issue.code,
     component,
     path,
     message: validationMessage(component, path, issue),
-    statementId: ctx.currentStatementId,
+    statementId: statementId ?? ctx.currentStatementId,
     ...(issue.code === "no-root" &&
       issue.reason === "fallback" && { severity: "warning" as const }),
+    ...((issue.code === "UNALLOWED_PARENT" || issue.code === "UNALLOWED_CHILD") && {
+      parent: issue.parent,
+      rule: issue.rule,
+    }),
   });
 }
 
@@ -235,6 +252,49 @@ function validateElementPosition(
       expected: typeof s["type"] === "string" ? s["type"] : "a literal value",
       actual: `component "${element.typeName}"`,
     });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Check one parent→child edge against the components' optional
+ * `allowedParents` / `allowedChildren` metadata (the relationship layer;
+ * absent = allow, A2UI v1.0 semantics). A forbidden edge reports
+ * UNALLOWED_PARENT / UNALLOWED_CHILD and the caller resolves the child like
+ * any invalid value — the edge rule prunes it from the tree exactly as a
+ * type-mismatch (array items always pruned; a required single slot
+ * propagates to its parent).
+ *
+ * Runs on every parse, partial included: the edge is deterministic (both
+ * names are fully known once the child materializes), so it never defers.
+ */
+function checkComponentAffinity(
+  child: ElementNode,
+  parent: string,
+  path: string,
+  ctx: MaterializeCtx,
+): boolean {
+  const allowedParents = ctx.cat?.get(child.typeName)?.allowedParents;
+  if (allowedParents && !allowedParents.includes(parent)) {
+    pushValidationIssue(
+      ctx,
+      child.typeName,
+      path,
+      { code: "UNALLOWED_PARENT", parent, rule: allowedParents },
+      child.statementId,
+    );
+    return true;
+  }
+  const allowedChildren = ctx.cat?.get(parent)?.allowedChildren;
+  if (allowedChildren && !allowedChildren.includes(child.typeName)) {
+    pushValidationIssue(
+      ctx,
+      child.typeName,
+      path,
+      { code: "UNALLOWED_CHILD", parent, rule: allowedChildren },
+      child.statementId,
+    );
     return true;
   }
   return false;
@@ -401,8 +461,11 @@ export function validateSchemaValue(
   if (value == null) return value;
   // Dynamic runtime expressions ($var, builtins) resolve later — don't flag.
   if (isASTNode(value)) return value;
-  // Child components: only their position is checked here.
+  // Child components: the parent→child edge is affinity-checked first
+  // (relationship layer), then the element's position (type layer). The
+  // first applicable error wins, so one edge reports at most one issue.
   if (isElementNode(value)) {
+    if (checkComponentAffinity(value, component, path, ctx)) return INVALID;
     return validateElementPosition(value, s, component, path, ctx) ? INVALID : value;
   }
   if (isCompositeSchema(s)) {

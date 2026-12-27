@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "@openuidev/lang-core": "link:../../packages/lang-core",
-    "@openuidev/react-headless": "0.20.3",
-    "@openuidev/react-lang": "1.3.0",
-    "@openuidev/react-ui": "0.20.3",
+    "@openuidev/react-headless": "link:../../packages/react-headless",
+    "@openuidev/react-lang": "link:../../packages/react-lang",
+    "@openuidev/react-ui": "link:../../packages/react-ui",
     "next": "16.4.6",
     "react": "19.2.3",
     "react-dom": "19.2.3",

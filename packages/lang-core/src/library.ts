@@ -71,6 +71,14 @@ export interface DefinedComponent<T extends z.$ZodObject = z.$ZodObject, C = unk
   props: T;
   description: string;
   component: C;
+  /**
+   * Relationship-layer metadata (A2UI v1.0 semantics): components this one
+   * may be nested under. Absent = unrestricted. Metadata only — it never
+   * enters the props schema, the signature, or positional order.
+   */
+  allowedParents?: readonly string[];
+  /** Relationship-layer metadata: components this one accepts as children. Absent = unrestricted. */
+  allowedChildren?: readonly string[];
   /** Use in parent schemas: `z.array(ChildComponent.ref)` */
   ref: z.$ZodType<SubComponentOf<T extends z.$ZodType<infer O> ? O : any>>;
 }
@@ -79,12 +87,19 @@ export interface DefinedComponent<T extends z.$ZodObject = z.$ZodObject, C = unk
  * Define a component with name, schema, description, and renderer.
  * Tags the schema with the component name so it resolves in prompt
  * signatures even if the component isn't in every library.
+ *
+ * `allowedParents` / `allowedChildren` are optional relationship-layer
+ * metadata (default: allow): the parser checks every parent→child edge
+ * against them and prunes a forbidden child like a type-mismatch, and the
+ * prompt lists them in its Composition section.
  */
 export function defineComponent<T extends z.$ZodObject, C>(config: {
   name: string;
   props: T;
   description: string;
   component: C;
+  allowedParents?: readonly string[];
+  allowedChildren?: readonly string[];
 }): DefinedComponent<T, C> {
   assertV4Schema(config.props, config.name);
   tagPromptName(config.props, config.name);
@@ -137,6 +152,8 @@ function buildComponentSpecs(
     specs[name] = {
       signature: schemaSignature(name, def.props, undefined, reg),
       description: def.description,
+      ...(def.allowedParents && { allowedParents: [...def.allowedParents] }),
+      ...(def.allowedChildren && { allowedChildren: [...def.allowedChildren] }),
     };
   }
   return specs;
@@ -412,9 +429,13 @@ export function createLibrary<C = unknown, A extends AnyAction = never>(
     // zod only serializes what lives on the zod schemas / the metadata
     // registry, so component descriptions (a defineComponent field) must be
     // merged in explicitly — without this the serialized library loses them.
+    // Relationship-layer metadata rides the same way: beside `properties`,
+    // never inside it, so signatures and positional order stay untouched.
     for (const [name, comp] of Object.entries(componentsRecord)) {
       const def = schema.$defs?.[name];
       if (def && comp.description) def.description = comp.description;
+      if (def && comp.allowedParents) def.allowedParents = [...comp.allowedParents];
+      if (def && comp.allowedChildren) def.allowedChildren = [...comp.allowedChildren];
     }
     const functions = callSchemas(functionsRecord);
     if (functions) schema.functions = functions;

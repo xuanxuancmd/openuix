@@ -1,0 +1,15 @@
+{
+  "story": "老场景冒烟（工单看板）— 统一验证页 /verify 走主页面同款生成链路",
+  "page": "http://localhost:3001/verify（下拉默认「工单看板」→ 快捷指令「工单看板」）",
+  "collectedAt": "2026-12-27T18:47+08:00",
+  "chain": "starter → POST /api/chat（MOCK_LLM=1 确定性生成，契约管线：剥离 2 条越权数据层 / autoFixed subject->title / 校验通过 1 轮）→ AG-UI SSE → 提取 generated-dsl（21 条语句）→ 画布流式回放（300ms/条）→ Query 走契约适配器 → 真实 REST http://localhost:3999/api/v1/tickets",
+  "result": {
+    "streamState": "done",
+    "statements": "21/21",
+    "cards": 4,
+    "tableRows": 10,
+    "liveData": "真实后台数据（工单时间戳 2026-12-27T10:46 实时演化）",
+    "probe": { "resize": 15, "dom": 18, "errors": 0 }
+  },
+  "conclusion": "老场景零回归：生成→修复→流式回放→画布渲染→真实 REST 取数全链路可用；探针同步读数正常。"
+}

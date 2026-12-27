@@ -1,0 +1,23 @@
+{
+  "story": "S3 AFTER — ChartPanel with allowedParents: ['Card'], violation program replayed",
+  "iframeUrl": "http://127.0.0.1:6006/iframe.html?id=dev-streaming-composition-s3-affinity-scaffold--after-allowed-parents&viewMode=story",
+  "collectedAt": "2026-12-27T18:21+08:00",
+  "program": "same violation program as BEFORE: root = Stack([intro, loosePanel]) with loosePanel = ChartPanel(...)",
+  "observations": {
+    "violationPanelRendered": false,
+    "sceneText": "S3 — ChartPanel directly under the root Stack (violates allowedParents: Card)  (the intro text renders; the panel does NOT)",
+    "errors": [
+      {
+        "t": 11465,
+        "source": "parser",
+        "code": "UNALLOWED_PARENT",
+        "message": "component \"ChartPanel\" is only allowed inside: Card — it was nested under \"Stack\" and removed",
+        "component": "ChartPanel",
+        "statementId": "loosePanel"
+      }
+    ]
+  },
+  "note": "The enrichment layer keeps code/component/statementId/message structured on the onError channel; the raw validation issue also carries parent/rule (lang-core validation.ts L211-214) but they are not present on the enriched payload the Renderer's onError receives — worth a small follow-up if Demo 1's 'structured error code' criterion wants parent/rule machine-readable on this channel. The message text embeds both values meanwhile.",
+  "conclusion": "The relation layer works end-to-end through useOpenUIState + Renderer: the offending child is pruned from the tree and a structured UNALLOWED_PARENT error lands in window.__probe.errors at stream end.",
+  "domOrderCount": 2
+}

@@ -1,0 +1,15 @@
+{
+  "story": "S3 BEFORE — ChartPanel without affinity metadata, nested directly under root Stack",
+  "iframeUrl": "http://127.0.0.1:6006/iframe.html?id=dev-streaming-composition-s3-affinity-scaffold--before-unconstrained&viewMode=story",
+  "collectedAt": "2026-12-27T18:21+08:00",
+  "program": "root = Stack([intro, loosePanel]) — loosePanel = ChartPanel(...) sits directly under the Stack, no Card around it",
+  "observations": {
+    "violationPanelRendered": true,
+    "panelRect": { "w": 1200, "h": 129 },
+    "panelTitle": "Checkout Funnel",
+    "stackOrderFinal": ["intro TextContent", "ChartPanel (the violation)"],
+    "errors": []
+  },
+  "conclusion": "BEFORE (main library status quo — no affinity metadata anywhere): the violating nested ChartPanel renders normally and the error channel stays empty. This is the G1 gap: no machine-readable affinity enforcement in the parse/render path.",
+  "domOrderCount": 3
+}

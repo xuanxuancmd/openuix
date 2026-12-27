@@ -4,6 +4,9 @@
 # next.js
 /.next/
 /.next-e2e/
+/.next-verify/
+/.next-fix/
+/.next-fix2/
 /out
 
 # misc

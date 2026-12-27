@@ -61,6 +61,18 @@ export function defineComponent<T extends $ZodObject>(config: {
   props: T;
   description: string;
   component: ComponentRenderer<z.infer<T>>;
+  /**
+   * Relationship-layer metadata (see lang-core): component names this
+   * component may be nested under. Absent = unrestricted. A violating edge is
+   * pruned with an UNALLOWED_PARENT validation error.
+   */
+  allowedParents?: readonly string[];
+  /**
+   * Relationship-layer metadata (see lang-core): component names this
+   * container may hold. Absent = unrestricted. A violating edge is pruned
+   * with an UNALLOWED_CHILD validation error.
+   */
+  allowedChildren?: readonly string[];
 }): DefinedComponent<T> {
   return coreDefineComponent<T, ComponentRenderer<z.infer<T>>>(config);
 }

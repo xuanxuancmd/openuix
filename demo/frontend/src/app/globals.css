@@ -169,6 +169,37 @@ body {
   white-space: nowrap;
 }
 
+/* ── 生成中状态条（画布头部下沿，由线程 isRunning 驱动；问题 A 修复） ──────── */
+.demo-canvas-pane__generating {
+  display: flex;
+  align-items: center;
+  gap: var(--openui-space-s, 8px);
+  padding: 7px var(--openui-space-m-l, 16px);
+  border-bottom: 1px solid var(--openui-border-default, rgba(0, 0, 0, 0.08));
+  background: var(--openui-background, #f5f5f5);
+  font-size: 12px;
+  color: var(--openui-text-neutral-secondary, #525252);
+}
+
+.demo-canvas-pane__generating-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2563eb;
+  animation: demo-generating-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes demo-generating-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 /* ── 聊天内的契约管线摘要（常驻可见，替代官方折叠卡里的文本行） ─────────── */
 .demo-pipeline-note {
   margin: 4px 0 8px;

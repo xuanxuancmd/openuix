@@ -71,3 +71,7 @@ packages/openui-cli/src/templates/
 /.build/
 /.swiftpm/
 /Package.resolved
+
+# 本地验证运行产物（e2e 日志 / Playwright MCP 会话快照，不入库）
+demo/e2e-logs/
+.playwright-mcp/

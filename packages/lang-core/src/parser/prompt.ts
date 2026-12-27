@@ -21,6 +21,13 @@ export interface ToolSpec {
 export interface ComponentPromptSpec {
   signature: string; // pre-built: "Card(children: Component[], title?: string)"
   description?: string;
+  /**
+   * Relationship-layer metadata from `defineComponent` (A2UI v1.0
+   * semantics). Serialized into the Composition section of the prompt;
+   * absent = the component nests anywhere.
+   */
+  allowedParents?: string[];
+  allowedChildren?: string[];
 }
 
 export interface ComponentGroup {
@@ -573,6 +580,34 @@ const SIGNATURES_INTRO =
 /** Heading of the named-type definitions that follow the component signatures. */
 const TYPES_HEADER = "### Types";
 
+/** Heading of the nesting-constraint lines that follow the component listings. */
+const COMPOSITION_HEADER = "### Composition";
+
+/** The first line under {@link COMPOSITION_HEADER}. */
+const COMPOSITION_INTRO =
+  "Nesting is validated: a component placed under a parent it does not allow is removed with an UNALLOWED_PARENT or UNALLOWED_CHILD error. Components not listed below may nest anywhere.";
+
+/**
+ * One line per component that declares a nesting constraint (the
+ * relationship layer): `Stat → allowed parents: Card` /
+ * `Card → allowed children: Stat, Text`. An explicit empty list allows
+ * nothing and prints as `(none)`; components without constraints do not
+ * appear at all.
+ */
+function compositionLines(spec: PromptSpec): string[] {
+  const names = (list: string[]) => (list.length ? list.join(", ") : "(none)");
+  const lines: string[] = [];
+  for (const [name, comp] of Object.entries(spec.components)) {
+    const parts: string[] = [];
+    if (comp.allowedParents !== undefined)
+      parts.push(`allowed parents: ${names(comp.allowedParents)}`);
+    if (comp.allowedChildren !== undefined)
+      parts.push(`allowed children: ${names(comp.allowedChildren)}`);
+    if (parts.length) lines.push(`- ${name} → ${parts.join("; ")}`);
+  }
+  return lines;
+}
+
 /**
  * `Name = type` for each named prop type (tagSchemaId, e.g. Format) the
  * signatures print by name. Read from the library JSON schema's `$defs`:
@@ -721,6 +756,10 @@ function generateComponentSignatures(
     for (const [, comp] of Object.entries(spec.components)) {
       lines.push(formatSig(comp));
     }
+  }
+  const composition = compositionLines(spec);
+  if (composition.length) {
+    lines.push("", COMPOSITION_HEADER, "", COMPOSITION_INTRO, "", ...composition);
   }
   if (types.length) lines.push("", TYPES_HEADER, ...types);
   return lines.join("\n");
