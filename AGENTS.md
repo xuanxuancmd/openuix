@@ -15,7 +15,7 @@
 | --- | --- | --- | --- |
 | 1 | **lang-core 契约模块** | 数据绑定契约（contract JSON）作为单一事实源：`compileContract`（派生提示词投喂/适配器/fixture/规则/数据层模板五件套）、`validateContract`（结构校验）、`validateLang`（字段白名单校验）、`repair`（别名表 + 编辑距离确定性修复）、`stripDataLayer`（越权数据层剥离）、`contractPromptOptions`/`buildContractSystemPrompt`（官方 generateSystemPrompt 管线投喂，零平行提示词） | `packages/lang-core/src/contract/` |
 | 2 | **demo 双内置演化场景** | 工单看板（`list_tickets`，数据每 5s 演化）与企业营收 BI（`list_revenue`，多图表大屏）：草稿生成（MOCK 或真实 LLM）→ 契约管线（剥离/修复/校验）→ ★收藏固化（版本 + 投影指纹闸门）→ 独立大屏 `/published/[id]` 30s 轮询动态刷新 | `demo/backend`、`demo/frontend` |
-| 3 | **通用模拟数据自动识别体系**（本次新增） | 人工补充模拟数据后**系统自动识别**：场景注册表改为每请求扫描 `demo/frontend/contracts/*.contract.json`（validateContract 校验，非法跳过不崩溃）；`GET /api/scenarios` 发现接口；后台通用 mock 端点 `GET /api/v1/mock/<tool>`（读 `demo/backend/mock-data/<tool>.json` 静态或 `.mjs` 动态，mtime 缓存热更新）；无手写模板场景由 `generateGenericDashboard` 按契约 modelView 合成模板化看板；内置 inventory（库存）示例场景作为范本 | `demo/frontend/src/lib/contract-registry.ts`、`demo/backend/server.mjs`、`demo/frontend/src/lib/mock-llm.ts`、`demo/frontend/contracts/`、`demo/backend/mock-data/` |
+| 3 | **通用模拟数据自动识别体系** | 人工补充模拟数据后**系统自动识别**：场景注册表改为每请求扫描 `demo/frontend/contracts/*.contract.json`；`GET /api/scenarios` 发现接口；后台通用 mock 端点 `GET /api/v1/mock/<tool>`（读 `demo/backend/mock-data/<tool>.json` 静态或 `.mjs` 动态，mtime 缓存热更新）；无手写模板场景由 `generateGenericDashboard` 按契约 modelView 合成模板化看板；内置 inventory（库存）示例场景作为范本 | `demo/frontend/src/lib/contract-registry.ts`、`demo/backend/server.mjs`、`demo/frontend/src/lib/mock-llm.ts`、`demo/frontend/contracts/`、`demo/backend/mock-data/` |
 | 4 | **e2e 验证体系** | `node demo/e2e.mjs` 端到端全链路（零第三方依赖、headless）：后端形状/过滤/时变 → 前端生成（SSE 断言 fullDsl）→ 固化闸门（正/负例）→ 适配器经计数代理真实命中后端 → 冷启动冒烟 →（本次新增 G 组）模拟数据自动识别全链路含 mock 文件热更新；报告追加 `demo/e2e-report.md` | `demo/e2e.mjs`、`demo/e2e-report.md`、`demo/backend/test.mjs` |
 
 ## 3. 设计文档索引
@@ -32,11 +32,7 @@
 
 > **每次修改代码，必须同步补充"基于 openui 增加了什么功能"的说明**，否则视为未完成的变更。
 
-1. **更新第 2 节清单**：新能力加一行（或修订既有行），写明落点路径。
-2. **更新文末变更记录表**：一行一条变更（日期 + 内容 + 主要落点）。
-3. **视改动更新文档索引**：影响设计决策的实现改动，同步更新 `spec/extend/` 对应设计文档或 `demo/docs/` 走读文档；e2e 行为变化须反映到 `demo/e2e-report.md` 新章节。
-4. **硬性边界**：不改 `packages/**`（契约模块已定稿；发现能力缺口就报告，不要改）；不做 `git commit / git push`（由维护者在确认后处理）；真实密钥只写入被根 `.gitignore` 忽略的 `demo/frontend/.env`（模板见 `.env.example`），不得提交入库；一切改动限于 openuix 仓库内。
-5. **风格约束**：复用既有契约模块 API，不写平行管线；注释与文案跟随既有风格（运行时错误信息中文、模块注释说明设计出处）。
+1. **视改动更新文档索引**：影响设计决策的实现改动，同步更新 `spec/extend/` 对应设计文档或 `demo/docs/` 走读文档；e2e 行为变化须反映到 `demo/e2e-report.md` 新章节。
 
 ## 5. 修改后如何自验证（四层阶梯）
 
